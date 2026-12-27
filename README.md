@@ -108,17 +108,20 @@ A list such as `name: "{{ packages }}"` stays.
 
 Measured with merged pull requests in which people made this same change by hand, comparing their result with that of `fixfacts` on the files from before.
 
-The first try, with 305 pull requests that were not used to write it, damaged no file, but made only 92.3 % of the changes. The main cause was a rule that took too many names for variables of the project. After correcting it and adding a few facts, this is the first result with 92 other pull requests, of other owners:
+This is the first result with 80 pull requests, each of another owner, that nobody had looked at before:
 
 | | fixfacts | Search and replace |
 | --- | ---: | ---: |
-| Changes made, of the 2,277 that people made | 2,223 (97.6 %) | 2,272 (99.8 %) |
-| Files that YAML or Jinja can no longer read | 0 of 561 | 15 of 584 |
+| Changes made, of the 1,384 that people made | 1,261 (91.1 %) | 1,375 (99.3 %) |
+| Files that YAML or Jinja can no longer read | 0 of 426 | 24 of 439 |
 
-- In 560 of the 561 files, PyYAML and Jinja2 read the same structure and the same expressions as before, apart from the new names. The other one could not be compared, because it could not be read before either.
-- Of the 54 that it did not make, it reported 36. The other 18 are 15 mentions in descriptions and comments, two uses of a variable with a typing mistake, and one variable that is not a fact that Ansible gathers.
-- It made 23 changes that people had not made. All were read, and all are facts that they had left behind.
-- A test playbook and its template, with 26 facts written in different ways, fail in ansible-core 2.21 with the old names turned off. After the change they run, and give the same values as before.
+- In the 426 files, PyYAML and Jinja2 read the same structure and the same expressions as before, apart from the new names.
+- Of the 123 that it did not make, it reported 66. They are of two projects that give their own value to `ansible_fqdn` or `ansible_default_ipv4`, one with `set_fact` and the other in a test, and there a person has to decide.
+- The other 57 are not facts to change: 48 are arguments of a project's own modules with the name `ansible_os_family`, 7 are mentions in titles, descriptions and messages, and 2 were already inside `ansible_facts`.
+- It made 195 changes that people had not made. All have the name of a fact that Ansible gathers, and nothing in the files of the pull request gives them another value.
+- Our test playbook, with its template and inventory, fails in ansible-core 2.21 with the old names turned off. After the change it runs, and gives the same values as before.
+
+Earlier versions made 97.6 % of the changes of 92 other pull requests, and 92.3 % of the changes of the first 305.
 
 Search and replace here means the same list of facts, in all the lines that are not comments.
 
