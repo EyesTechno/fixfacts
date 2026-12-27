@@ -37,6 +37,7 @@ pub type Expression = Vec<Token>;
 
 const COMPARISONS: [&str; 5] = ["==", "!=", "<=", ">=", "//"];
 const END_OF_RAW: &str = "endraw";
+const GITHUB_START: &str = "${{";
 
 /// The inside of each `{{ }}` and `{% %}`, without comments and `raw` blocks.
 pub fn expressions(source: &Source) -> Vec<Expression> {
@@ -68,6 +69,14 @@ pub fn expressions(source: &Source) -> Vec<Expression> {
 /// A text that is all one expression, as in `when: ansible_os_family == "Debian"`.
 pub fn whole(source: &Source) -> Expression {
     read(source, 0, None).0
+}
+
+/// True for the inside of `${{ }}`.
+pub fn has_dollar_before(source: &Source, expression: &[Token]) -> bool {
+    let start = expression.first().map_or(0, |token| token.range.start);
+    let is_space = |index: usize| source.at(index).is_some_and(char::is_whitespace);
+    let marks_end = (0..start).rev().find(|&index| !is_space(index)).map_or(0, |last| last + 1);
+    marks_end.checked_sub(GITHUB_START.len()).is_some_and(|start| source.starts_with(start, GITHUB_START))
 }
 
 /// `raw`, with or without the `-` that removes white space.

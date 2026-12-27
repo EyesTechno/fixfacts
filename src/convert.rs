@@ -13,6 +13,8 @@ use std::ops::Range;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Language {
     Yaml,
+    /// The YAML of GitHub Actions, where `${{ }}` is not Jinja.
+    Workflow,
     Template,
     /// An inventory in INI format.
     Inventory,
@@ -62,14 +64,24 @@ pub fn parts(text: &str, language: Language) -> Result<Vec<Part<'_>>, String> {
         Language::Template => template_part(text).map(|part| vec![part]),
         Language::Inventory => Ok(inventory::lines(text).map(|line| inventory_part(text, line)).collect()),
         Language::Settings | Language::Python => Ok(Vec::new()),
-        Language::Yaml => {
-            let scalars = yaml::scalars(text).map_err(|Broken(position)| {
-                let line = line_of(text, position);
-                format!("the YAML that starts in line {line} never ends")
-            })?;
-            Ok(scalars.iter().filter(|scalar| !scalar.is_unsafe).map(|scalar| yaml_part(text, scalar)).collect())
-        }
+        Language::Yaml => yaml_parts(text),
+        Language::Workflow => yaml_parts(text).map(without_github_expressions),
     }
+}
+
+fn yaml_parts(text: &str) -> Result<Vec<Part<'_>>, String> {
+    let scalars = yaml::scalars(text).map_err(|Broken(position)| {
+        let line = line_of(text, position);
+        format!("the YAML that starts in line {line} never ends")
+    })?;
+    Ok(scalars.iter().filter(|scalar| !scalar.is_unsafe).map(|scalar| yaml_part(text, scalar)).collect())
+}
+
+fn without_github_expressions(mut parts: Vec<Part>) -> Vec<Part> {
+    for Part { source, expressions, .. } in &mut parts {
+        expressions.retain(|expression| !jinja::has_dollar_before(source, expression));
+    }
+    parts
 }
 
 fn template_part(text: &str) -> Result<Part<'_>, String> {
