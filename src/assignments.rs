@@ -30,7 +30,7 @@ pub fn assigned_names(text: &str, language: Language) -> Vec<(String, usize)> {
         }
     }
     match language {
-        Language::Yaml => names.extend(names_in_yaml(text)),
+        Language::Yaml | Language::Workflow => names.extend(names_in_yaml(text)),
         Language::Inventory => names.extend(inventory::assigned_names(text)),
         Language::Template | Language::Settings | Language::Python => {}
     }

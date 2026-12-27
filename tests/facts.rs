@@ -519,3 +519,20 @@ fn a_template_with_other_marks_is_reported() {
     let said = assert_stays("marks", TEMPLATE, text);
     assert!(said.contains("its first line changes the marks of Jinja"), "{said}");
 }
+
+#[test]
+fn an_expression_of_github_actions_is_not_jinja() {
+    let steps = |command: &str| format!("jobs:\n  test:\n    steps:\n      - run: {command}\n");
+    let of_github = "tox -e py${{ matrix.ansible_python }} ${{matrix.ansible_distribution}}";
+    for (number, path) in [".github/workflows/test.yml", ".github/actions/test/action.yml"].iter().enumerate() {
+        let said = assert_stays(&format!("github_{number}"), path, &steps(of_github));
+        assert!(!said.contains("look at"), "{said}");
+    }
+    let jinja = steps("ansible all -m debug -a 'msg={{ ansible_fqdn }}'");
+    let project = Project::new("github_jinja");
+    project.write(".github/workflows/test.yml", &jinja);
+    project.run(&["--write"]);
+    assert!(project.read(".github/workflows/test.yml").contains("ansible_facts["));
+    let said = assert_stays("dollar_in_playbook", PLAYBOOK, "- shell: echo ${{ item.ansible_fqdn }}\n");
+    assert!(said.contains("look at ansible_fqdn"), "{said}");
+}

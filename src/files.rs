@@ -27,6 +27,8 @@ impl File {
 
 const TEMPLATE_FOLDER: &str = "templates";
 const VARIABLE_FOLDERS: [&str; 2] = ["group_vars", "host_vars"];
+const GITHUB_FOLDER: &str = ".github";
+const ACTION_FOLDERS: [&str; 2] = ["workflows", "actions"];
 /// Folders of git and of installed packages.
 const SKIPPED_FOLDERS: [&str; 7] = [".git", ".ansible", ".cache", ".tox", ".venv", "venv", "node_modules"];
 
@@ -76,6 +78,7 @@ fn language_of(path: &Path) -> Option<Language> {
     match path.extension().and_then(OsStr::to_str) {
         Some("j2" | "jinja" | "jinja2") => Some(Language::Template),
         _ if is_in(&[TEMPLATE_FOLDER]) => Some(Language::Template),
+        Some("yml" | "yaml") if is_of_github_actions(folder) => Some(Language::Workflow),
         Some("yml" | "yaml") => Some(Language::Yaml),
         _ if path.file_name().is_some_and(|name| name == settings::FILE_NAME) => Some(Language::Settings),
         Some("py") => Some(Language::Python),
@@ -83,6 +86,11 @@ fn language_of(path: &Path) -> Option<Language> {
         _ if is_in(&VARIABLE_FOLDERS) => Some(Language::Yaml),
         _ => None,
     }
+}
+
+fn is_of_github_actions(folder: &Path) -> bool {
+    let parts: Vec<_> = folder.iter().collect();
+    parts.windows(2).any(|pair| pair[0] == GITHUB_FOLDER && ACTION_FOLDERS.iter().any(|name| pair[1] == *name))
 }
 
 /// `hosts`, `production` or `inventory.ini`.

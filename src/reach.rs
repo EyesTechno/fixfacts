@@ -266,7 +266,7 @@ fn is_enclosed(unit: &Unit, text: &Text) -> bool {
         Kind::Tests => match text.language {
             Language::Yaml => is_list(&text.content),
             Language::Template => true,
-            Language::Inventory | Language::Settings | Language::Python => false,
+            Language::Workflow | Language::Inventory | Language::Settings | Language::Python => false,
         },
     }
 }
