@@ -19,7 +19,8 @@ struct Variable {
 pub struct Scopes(Vec<Scope>);
 
 /// Filters that take values out of a list or change their order, and leave the rest as they are.
-const KEEPING_FILTERS: [&str; 8] = ["list", "sort", "unique", "reverse", "select", "reject", "difference", "intersect"];
+pub const KEEPING_FILTERS: [&str; 10] =
+    ["list", "sort", "unique", "reverse", "select", "reject", "selectattr", "rejectattr", "difference", "intersect"];
 /// What a list of interfaces can start with.
 const FACT_OWNERS: [&str; 4] = ["ansible_interfaces", "ansible_facts", "hostvars", "vars"];
 /// These add other values to a list, or choose another one.

@@ -151,6 +151,21 @@ fn facts_of_a_list_of_hosts() {
 }
 
 #[test]
+fn an_attribute_of_what_another_filter_gives_is_reported() {
+    let text = "{{ all | map('extract', hostvars) | map(attribute='result') | map(attribute='ansible_fqdn') }}\n\
+                {{ all | map('extract', hostvars) | list + results | map(attribute='ansible_fqdn') }}\n\
+                {{ results(hostvars) | map(attribute='ansible_fqdn') }}\n";
+    let said = assert_stays("not_hosts", TEMPLATE, text);
+    assert_eq!(said.matches("look at ansible_fqdn, because").count(), 3, "{said}");
+    assert_becomes(
+        "filtered_hosts",
+        TEMPLATE,
+        "{{ all | map('extract', hostvars) | selectattr('ansible_lo', 'defined') | map(attribute='ansible_fqdn') }}\n",
+        "{{ all | map('extract', hostvars) | selectattr('ansible_facts.lo', 'defined') | map(attribute='ansible_facts.fqdn') }}\n",
+    );
+}
+
+#[test]
 fn variables_that_are_not_facts_stay() {
     let text = "a: \"{{ ansible_host }} {{ ansible_user }} {{ ansible_python_interpreter }} {{ ansible_local.app }}\"\n\
                 b: \"{{ ansible_managed }} {{ ansible_check_mode }} {{ ansible_play_hosts }} {{ ansible_version.full }}\"\n";
