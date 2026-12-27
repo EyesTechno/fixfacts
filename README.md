@@ -28,7 +28,20 @@ Nothing is written yet: use --write for that
 
 ## Install
 
-With [Rust](https://rustup.rs) 1.80 or later:
+[Download the program](https://github.com/EyesTechno/fixfacts/releases/latest) for Linux, macOS or Windows and put it in a folder of your `PATH`. On Linux and macOS, this gets the right one:
+
+```bash
+case $(uname -sm) in
+  'Darwin arm64') target=aarch64-apple-darwin ;;
+  'Darwin x86_64') target=x86_64-apple-darwin ;;
+  'Linux aarch64') target=aarch64-unknown-linux-musl ;;
+  *) target=x86_64-unknown-linux-musl ;;
+esac
+curl -fsSL "https://github.com/EyesTechno/fixfacts/releases/latest/download/fixfacts-$target.tar.gz" | tar -xz
+sudo mkdir -p /usr/local/bin && sudo install "fixfacts-$target/fixfacts" /usr/local/bin/
+```
+
+Or build it with [Rust](https://rustup.rs) 1.80 or later:
 
 ```bash
 cargo install --git https://github.com/EyesTechno/fixfacts
@@ -46,12 +59,12 @@ It looks at `.yml`, `.yaml` and `.j2` files, at everything inside a `templates` 
 
 With `--check` it ends with 1 if there is something to change. It ends with 2 if it could not read, write or understand a file, and changes the others. The places that it only tells you to look at do not make it fail. A project of 6,448 files takes about one second. In GitHub Actions, `--check` also puts the changes and those places next to the code of the pull request.
 
-With [pre-commit](https://pre-commit.com), which installs Rust if you do not have it, add this and run `pre-commit autoupdate --bleeding-edge`, which writes the last commit in `rev`:
+With [pre-commit](https://pre-commit.com), which installs Rust if you do not have it, add this:
 
 ```yaml
 repos:
   - repo: https://github.com/EyesTechno/fixfacts
-    rev: main
+    rev: v0.1.0
     hooks:
       - id: fixfacts
 ```
