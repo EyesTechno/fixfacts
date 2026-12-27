@@ -33,7 +33,8 @@ fn names_read_in(line: &str) -> impl Iterator<Item = (usize, &str)> {
         let length = line[start..].find(|letter| !is_name_letter(letter))?;
         let name = &line[start..start + length];
         let owner = WAYS_OF_READING.iter().find_map(|way| line[..start - 1].strip_suffix(way))?;
-        let is_assigned = line[start + length + 1..].trim_start_matches([']', ' ']).starts_with("= ");
+        let rest = line[start + length..].strip_prefix(['\'', '"'])?;
+        let is_assigned = rest.trim_start_matches([']', ' ']).starts_with("= ");
         let is_read = has_variables(owner) && !is_assigned && fact_of(name).is_some();
         is_read.then_some((start, name))
     })
@@ -73,6 +74,8 @@ mod tests {
             "x = task_vars['ansible_host']\n",
             "# task_vars['ansible_fqdn']\n",
             "exit_json(ansible_facts={'ansible_fqdn': name})\n",
+            "x = task_vars['ě']\n",
+            "x = task_vars['ansible_fqdné']\n",
         ] {
             assert!(names(code).is_empty(), "{code}");
         }
