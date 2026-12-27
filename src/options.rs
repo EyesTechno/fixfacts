@@ -15,7 +15,8 @@ Options:
   -h, --help      Show this help
   -V, --version   Show the version
 
-It ends with 1 if --check finds something, and with 2 if a file could not be read or written.
+It ends with 1 if --check finds something to change, and with 2 if a file could not be read, written or
+understood. The places to look at do not make it fail.
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
