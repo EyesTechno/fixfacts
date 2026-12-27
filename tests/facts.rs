@@ -218,7 +218,9 @@ fn any_file_of_the_project_can_set_the_name() {
         ("defaults/main.yml", "ansible_domain: example.com\n"),
         ("group_vars/all", "ansible_domain: example.com\n"),
         ("host_vars/web.example.com", "ansible_domain: example.com\n"),
-        ("hosts.yml", "all:\n  hosts:\n    web:\n      ansible_domain: example.com\n"),
+        ("hosts", "[web]\nweb1 ansible_host=192.0.2.1 ansible_domain=example.com\n"),
+        ("inventory.ini", "[web:vars]\nansible_domain = example.com\n"),
+        ("hosts.yml", "all:\n  hosts:\n   web:\n      ansible_domain: example.com\n"),
         ("play.yml", "- hosts: all\n  roles:\n    - role: web\n      ansible_domain: example.com\n"),
         ("play.yml", "- hosts: all\n  roles:\n    - { role: web, ansible_domain: example.com }\n"),
         ("play.yml", "- hosts: all\n  vars_prompt:\n    - name: ansible_domain\n"),
@@ -251,6 +253,23 @@ fn a_name_that_the_project_sets_stays_in_every_way_of_using_it() {
                 {{ vars['ansible_' + iface].ipv4.address }}\n";
     let said = assert_stays("set_every_way", TEMPLATE, text);
     assert_eq!(said.matches("hosts.j2:1 gives").count(), 4, "{said}");
+}
+
+#[test]
+fn an_inventory_in_ini_format_gets_a_dot() {
+    assert_becomes(
+        "inventory",
+        "production",
+        "[web]\nweb1 ansible_host=192.0.2.1 name={{ansible_fqdn}}\n; {{ ansible_fqdn }}\n\
+         [web:vars]\naddress='{{ ansible_eth0.ipv4.address }}'\n",
+        "[web]\nweb1 ansible_host=192.0.2.1 name={{ansible_facts.fqdn}}\n; {{ ansible_fqdn }}\n\
+         [web:vars]\naddress='{{ ansible_facts.eth0.ipv4.address }}'\n",
+    );
+}
+
+#[test]
+fn a_file_that_only_looks_like_an_inventory_stays() {
+    assert_stays("not_inventory", "settings.ini", "[main]\nname={{ ansible_fqdn }}\n");
 }
 
 const GATHER: &str = "- package_facts:\n- ansible.builtin.service_facts:\n- getent:\n    database: passwd\n";

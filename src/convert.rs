@@ -1,19 +1,23 @@
 //! Finds the Jinja of a file and changes its facts.
 
+use crate::inventory;
 use crate::jinja::{self, Expression};
 use crate::project::Project;
 use crate::rewrite::{rewrite, Changes, Notation, Variables};
 use crate::scopes::Scopes;
 use crate::source::Source;
 use crate::yaml::{self, Broken, Scalar, Style};
+use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Language {
     Yaml,
     Template,
+    /// An inventory in INI format.
+    Inventory,
 }
 
-/// A template, or one text of a YAML file.
+/// A template, one text of a YAML file or one line of an inventory.
 pub struct Part<'a> {
     pub source: Source<'a>,
     pub expressions: Vec<Expression>,
@@ -48,6 +52,7 @@ pub fn convert(text: &str, language: Language, project: &Project) -> Result<Chan
 pub fn parts(text: &str, language: Language) -> Result<Vec<Part<'_>>, String> {
     match language {
         Language::Template => template_part(text).map(|part| vec![part]),
+        Language::Inventory => Ok(inventory::lines(text).map(|line| inventory_part(text, line)).collect()),
         Language::Yaml => {
             let scalars = yaml::scalars(text).map_err(|Broken(position)| {
                 let line = line_of(text, position);
@@ -65,6 +70,12 @@ fn template_part(text: &str) -> Result<Part<'_>, String> {
     }
     let source = Source::literal(text, 0..text.len());
     Ok(Part { expressions: jinja::expressions(&source), source, notation: Notation::Quoted('\'') })
+}
+
+/// With a dot, because the values of a host are read as in a shell, which takes some quotes away.
+fn inventory_part(text: &str, line: Range<usize>) -> Part<'_> {
+    let source = Source::literal(text, line);
+    Part { expressions: jinja::expressions(&source), source, notation: Notation::Dotted }
 }
 
 fn yaml_part<'a>(text: &'a str, scalar: &Scalar) -> Part<'a> {

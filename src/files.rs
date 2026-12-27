@@ -1,6 +1,7 @@
 //! Finds the files of an Ansible project, and writes them.
 
 use crate::convert::Language;
+use crate::inventory::is_inventory;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -8,7 +9,19 @@ use std::path::{Path, PathBuf};
 
 pub struct File {
     pub path: PathBuf,
-    pub language: Language,
+    /// `None` if only the content can say it.
+    language: Option<Language>,
+    /// Whether the person gave this path, and not a folder.
+    is_asked: bool,
+}
+
+impl File {
+    /// `None` if Ansible does not read this file.
+    pub fn language(&self, content: &str) -> Option<Language> {
+        let by_content = || is_inventory(content).then_some(Language::Inventory);
+        let for_asked = || self.is_asked.then_some(Language::Template);
+        self.language.or_else(by_content).or_else(for_asked)
+    }
 }
 
 const TEMPLATE_FOLDER: &str = "templates";
@@ -16,7 +29,7 @@ const VARIABLE_FOLDERS: [&str; 2] = ["group_vars", "host_vars"];
 /// Folders of git and of installed packages.
 const SKIPPED_FOLDERS: [&str; 7] = [".git", ".ansible", ".cache", ".tox", ".venv", "venv", "node_modules"];
 
-/// The files that Ansible reads as Jinja. A path that is a file is always one of them.
+/// The files that Ansible can read as Jinja. A path that is a file is always one of them.
 pub fn find(paths: &[PathBuf]) -> Result<Vec<File>, String> {
     let mut files = Vec::new();
     for path in paths {
@@ -24,7 +37,7 @@ pub fn find(paths: &[PathBuf]) -> Result<Vec<File>, String> {
         if kind.is_dir() {
             add_folder(path, &mut files)?;
         } else {
-            files.push(File { path: path.clone(), language: language_of(path).unwrap_or(Language::Template) });
+            files.push(File { path: path.clone(), language: language_of(path), is_asked: true });
         }
     }
     files.sort_by(|one, other| one.path.cmp(&other.path));
@@ -41,7 +54,10 @@ fn add_folder(folder: &Path, files: &mut Vec<File>) -> Result<(), String> {
         if kind.is_dir() && !is_skipped(&entry.file_name()) {
             add_folder(&path, files)?;
         } else if kind.is_file() {
-            files.extend(language_of(&path).map(|language| File { path, language }));
+            let language = language_of(&path);
+            if language.is_some() || can_be_inventory(&path) {
+                files.push(File { path, language, is_asked: false });
+            }
         }
     }
     Ok(())
@@ -64,6 +80,11 @@ fn language_of(path: &Path) -> Option<Language> {
         _ if is_in(&VARIABLE_FOLDERS) => Some(Language::Yaml),
         _ => None,
     }
+}
+
+/// `hosts`, `production` or `inventory.ini`.
+fn can_be_inventory(path: &Path) -> bool {
+    path.extension().map_or(true, |extension| extension == "ini")
 }
 
 /// `None` if it is not a text, such as a picture in `templates`.
