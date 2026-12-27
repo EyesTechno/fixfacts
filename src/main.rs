@@ -6,6 +6,7 @@ mod assignments;
 mod convert;
 mod facts;
 mod files;
+mod inventory;
 mod jinja;
 mod options;
 mod project;
@@ -54,8 +55,9 @@ fn run() -> Result<u8, String> {
     };
     let mut texts = Vec::new();
     for file in files::find(&paths)? {
-        if let Some(content) = files::read(&file.path)? {
-            texts.push(Text { path: file.path.display().to_string(), language: file.language, content });
+        let Some(content) = files::read(&file.path)? else { continue };
+        if let Some(language) = file.language(&content) {
+            texts.push(Text { path: file.path.display().to_string(), language, content });
         }
     }
     // Any file of the project can give a value to a name, so this looks at all of them before any change.

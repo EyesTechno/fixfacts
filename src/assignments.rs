@@ -3,6 +3,7 @@
 
 use crate::convert::{parts, Language, Part};
 use crate::facts::{is_name_letter, is_short_fact, short_facts_of, GETENT, PREFIX};
+use crate::inventory;
 use crate::jinja;
 use crate::yaml::{self, Scalar};
 
@@ -28,8 +29,10 @@ pub fn assigned_names(text: &str, language: Language) -> Vec<(String, usize)> {
             names.push((token.value.clone(), source.file_range(token.range.clone()).start));
         }
     }
-    if language == Language::Yaml {
-        names.extend(names_in_yaml(text));
+    match language {
+        Language::Yaml => names.extend(names_in_yaml(text)),
+        Language::Inventory => names.extend(inventory::assigned_names(text)),
+        Language::Template => {}
     }
     names.retain(|(name, _)| name.starts_with(PREFIX) || is_short_fact(name));
     names

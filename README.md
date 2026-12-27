@@ -42,7 +42,7 @@ fixfacts --write            # make them
 fixfacts --check roles/     # for CI: show the lines and fail if there are any
 ```
 
-It looks at `.yml`, `.yaml` and `.j2` files, and at everything inside a `templates` folder. Commit your work before `--write`, so that `git diff` shows what changed and `git restore .` undoes it.
+It looks at `.yml`, `.yaml` and `.j2` files, at everything inside a `templates` folder and at inventories in INI format. Commit your work before `--write`, so that `git diff` shows what changed and `git restore .` undoes it.
 
 Then try your playbooks as Ansible 2.24 will run them:
 
@@ -59,6 +59,7 @@ ANSIBLE_INJECT_FACT_VARS=False ansible-playbook site.yml
 | `ansible_host`, `ansible_user`, `ansible_python_interpreter`, `ansible_check_mode`, `ansible_local` | Nothing: Ansible keeps these |
 | `'{{ ansible_fqdn }}'` | Other quotes: `'{{ ansible_facts["fqdn"] }}'` |
 | `{ role: web, when: ansible_system == 'Linux' }` | A dot, because YAML does not allow brackets there: `ansible_facts.system` |
+| `web1 name={{ansible_fqdn}}` in an INI inventory | Also a dot, because Ansible takes the quotes away: `ansible_facts.fqdn` |
 | `hostvars[host].ansible_fqdn` | `hostvars[host].ansible_facts['fqdn']` |
 | `map('extract', hostvars, ['ansible_eth0', 'mtu'])` | `['ansible_facts', 'eth0', 'mtu']` |
 | `result.ansible_facts.ansible_fqdn` | Nothing: the result of a module keeps the prefix |
@@ -106,7 +107,7 @@ Search and replace here means the same list of facts, in all the lines that are 
 ## What it does not do
 
 - Facts of your own modules, and network interfaces with an unusual name, unless `.ipv4`, `.ipv6` or `.macaddress` comes after it.
-- Inventories that are not YAML, and Python code.
+- Python code.
 
 ## Licence
 
