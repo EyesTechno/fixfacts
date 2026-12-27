@@ -64,7 +64,7 @@ With [pre-commit](https://pre-commit.com), which installs Rust if you do not hav
 ```yaml
 repos:
   - repo: https://github.com/EyesTechno/fixfacts
-    rev: v0.1.0
+    rev: v0.2.0
     hooks:
       - id: fixfacts
 ```
