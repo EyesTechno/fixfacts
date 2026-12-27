@@ -8,6 +8,7 @@ mod facts;
 mod files;
 mod jinja;
 mod options;
+mod project;
 mod rewrite;
 mod scopes;
 mod source;
@@ -15,7 +16,7 @@ mod yaml;
 
 use convert::{line_of, Language};
 use options::{Action, Mode, HELP};
-use rewrite::SetNames;
+use project::Project;
 
 const VERSION: &str = concat!("fixfacts ", env!("CARGO_PKG_VERSION"), "\n");
 const NEEDS_CHANGES: u8 = 1;
@@ -57,10 +58,14 @@ fn run() -> Result<u8, String> {
             texts.push(Text { path: file.path.display().to_string(), language: file.language, content });
         }
     }
-    let set_names = names_set_in(&texts);
+    // Any file of the project can give a value to a name, so this looks at all of them before any change.
+    let mut project = Project::default();
+    for Text { path, language, content } in &texts {
+        project.add_file(path, content, *language);
+    }
     let mut totals = Totals::default();
     for text in &texts {
-        fix(text, &set_names, mode, &mut totals)?;
+        fix(text, &project, mode, &mut totals)?;
     }
     report(&totals, mode);
     Ok(match (totals.failures, mode) {
@@ -70,21 +75,10 @@ fn run() -> Result<u8, String> {
     })
 }
 
-/// Any file of the project can give a value to a name, so this looks at all of them before any change.
-fn names_set_in(texts: &[Text]) -> SetNames {
-    let mut names = SetNames::new();
-    for Text { path, language, content } in texts {
-        for (name, position) in assignments::assigned_names(content, *language) {
-            names.entry(name).or_insert_with(|| format!("{path}:{}", line_of(content, position)));
-        }
-    }
-    names
-}
-
 /// A file that cannot be understood stays as it is and does not stop the others.
-fn fix(text: &Text, set_names: &SetNames, mode: Mode, totals: &mut Totals) -> Result<(), String> {
+fn fix(text: &Text, project: &Project, mode: Mode, totals: &mut Totals) -> Result<(), String> {
     let Text { path, language, content } = text;
-    let changes = match convert::convert(content, *language, set_names) {
+    let changes = match convert::convert(content, *language, project) {
         Ok(changes) => changes,
         Err(_) if !facts::mentions_fact(content) => return Ok(()),
         Err(reason) => {

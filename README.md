@@ -74,6 +74,17 @@ There the project has its own `ansible_domain`, for example with `set_fact`, and
 
 A name that is put together, as in `vars['ansible_' + x]`, changes only if it is surely a fact: when `.ipv4`, `.ipv6` or `.macaddress` comes after it, or when `x` goes through `ansible_interfaces` or a list of facts in the same template. If not, `x` could be `user` or `host`, which are not in `ansible_facts`.
 
+## Facts without the prefix
+
+Ansible 2.24 also stops reading `packages` of `package_facts`, `services` of `service_facts`, `getent_passwd` and the others of `getent`, and `mount_points` and `aggregate_mounts` of `mount_facts`. But those names can be anything, so they change only if a task in your files gathers them and nothing gives them another value. `packages` and `services` also have to be used as the dictionary that the fact is:
+
+```diff
+- when: "'nginx' in packages"
++ when: "'nginx' in ansible_facts['packages']"
+```
+
+A list such as `name: "{{ packages }}"` stays.
+
 ## How well it works
 
 Measured with merged pull requests in which people made this same change by hand, comparing their result with that of `fixfacts` on the files from before.
@@ -94,7 +105,6 @@ Search and replace here means the same list of facts, in all the lines that are 
 
 ## What it does not do
 
-- Facts without the prefix, such as `packages` of `package_facts`, `services` of `service_facts` and `getent_passwd`. They also need `ansible_facts`, but those names can be anything.
 - Facts of your own modules, and network interfaces with an unusual name, unless `.ipv4`, `.ipv6` or `.macaddress` comes after it.
 - Inventories that are not YAML, and Python code.
 

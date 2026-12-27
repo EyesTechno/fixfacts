@@ -253,6 +253,63 @@ fn a_name_that_the_project_sets_stays_in_every_way_of_using_it() {
     assert_eq!(said.matches("hosts.j2:1 gives").count(), 4, "{said}");
 }
 
+const GATHER: &str = "- package_facts:\n- ansible.builtin.service_facts:\n- getent:\n    database: passwd\n";
+
+#[test]
+fn facts_without_prefix_that_the_project_gathers() {
+    assert_becomes(
+        "short",
+        PLAYBOOK,
+        &format!(
+            "{GATHER}- debug: msg=\"{{{{ getent_passwd.root[4] }}}} {{{{ hostvars[host]['packages']['nginx'] }}}}\"\n  \
+             when:\n    - \"'nginx' in packages\"\n    - services['nginx.service'].state == 'running'\n"
+        ),
+        &format!(
+            "{GATHER}- debug: msg=\"{{{{ ansible_facts['getent_passwd'].root[4] }}}} \
+             {{{{ hostvars[host]['ansible_facts']['packages']['nginx'] }}}}\"\n  \
+             when:\n    - \"'nginx' in ansible_facts['packages']\"\n    \
+             - ansible_facts['services']['nginx.service'].state == 'running'\n"
+        ),
+    );
+}
+
+#[test]
+fn a_name_without_prefix_that_nobody_gathers_is_reported() {
+    let said = assert_stays("not_gathered", TEMPLATE, "{{ getent_group.docker[1] }} {{ packages['nginx'] }}\n");
+    assert!(said.contains("look at getent_group, because no task in these files gathers it"), "{said}");
+    assert!(said.contains("look at packages, because no task in these files gathers it"), "{said}");
+}
+
+#[test]
+fn a_name_without_prefix_with_another_value_stays() {
+    let use_of_packages = "- debug:\n    msg: \"{{ packages['nginx'] }}\"\n";
+    let assigned = format!("- set_fact:\n    packages: {{}}\n{use_of_packages}");
+    let said = assert_stays("assigned_and_gathered", PLAYBOOK, &format!("{GATHER}{assigned}"));
+    assert!(said.contains("look at packages, because "), "{said}");
+    assert!(said.contains("site.yml:6 gives it a value"), "{said}");
+    let said = assert_stays("only_assigned", PLAYBOOK, &assigned);
+    assert!(said.contains(" 0 to look at"), "{said}");
+}
+
+#[test]
+fn a_list_of_packages_is_not_the_fact() {
+    let text = format!("{GATHER}- apt:\n    name: \"{{{{ packages }}}}\"\n");
+    let said = assert_stays("list", PLAYBOOK, &text);
+    assert!(said.contains("look at packages, because it is not used as the dictionary"), "{said}");
+}
+
+#[test]
+fn other_things_called_packages_or_services_stay() {
+    let text = "{% block services %}{{ item.packages }} {{ item['services'] }} {{ result.ansible_facts.packages }}\n\
+                {{ f(packages=1) }} {{ 'packages' }} {{ x | services }} {{ services() }}{% endblock services %}\n";
+    let project = Project::new("other_names");
+    project.write("tasks/main.yml", GATHER);
+    project.write(TEMPLATE, text);
+    let said = error_of(&project.run(&["--write"]));
+    assert_eq!(project.read(TEMPLATE), text);
+    assert!(said.contains(" 0 to look at"), "{said}");
+}
+
 #[test]
 fn an_owner_that_is_not_known_is_reported() {
     let said = assert_stays("owner", TEMPLATE, "{% for host in hosts %}{{ host.ansible_fqdn }}{% endfor %}\n");

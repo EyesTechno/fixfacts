@@ -152,6 +152,16 @@ const FACTS: &[&str] = &[
 /// `ansible_zfs_pools` of `zpool_facts` and `ansible_libvirt_pools` of `virt_pool`.
 const FAMILIES: [&str; 4] = ["net_", "ec2_", "zfs_", "libvirt_"];
 
+/// Facts that never have the prefix, and the module that gathers them.
+const SHORT_FACTS: [(&str, &str); 4] = [
+    ("packages", "package_facts"),
+    ("services", "service_facts"),
+    ("mount_points", "mount_facts"),
+    ("aggregate_mounts", "mount_facts"),
+];
+/// The module `getent` gathers `getent_passwd` from the database `passwd`.
+pub const GETENT: &str = "getent";
+
 /// The letters before the number of a network interface, as in `eth0`, `enp0s3` or `docker0`.
 const INTERFACE_KINDS: &[&str] = &[
     "bond",
@@ -193,6 +203,21 @@ pub fn fact_of(variable: &str) -> Option<&str> {
     let name = variable.strip_prefix(PREFIX)?;
     let is_fact = FACTS.contains(&name) || FAMILIES.iter().any(|family| name.starts_with(family)) || is_interface(name);
     is_fact.then_some(name)
+}
+
+/// Whether this can be a fact without prefix. It can also be a variable, so the project has to say what it is.
+pub fn is_short_fact(name: &str) -> bool {
+    let is_of_getent = name.strip_prefix(GETENT).is_some_and(|database| database.starts_with('_'));
+    is_of_getent || SHORT_FACTS.iter().any(|(fact, _)| *fact == name)
+}
+
+pub fn short_facts_of(module: &str) -> impl Iterator<Item = &'static str> + '_ {
+    SHORT_FACTS.iter().filter(move |(_, gatherer)| *gatherer == module).map(|(fact, _)| *fact)
+}
+
+/// These names are also common for lists that somebody gives to a role.
+pub fn is_common_name(name: &str) -> bool {
+    name == "packages" || name == "services"
 }
 
 pub fn is_interface(name: &str) -> bool {
