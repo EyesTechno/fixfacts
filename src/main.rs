@@ -8,6 +8,7 @@ mod files;
 mod jinja;
 mod options;
 mod rewrite;
+mod scopes;
 mod source;
 mod yaml;
 
