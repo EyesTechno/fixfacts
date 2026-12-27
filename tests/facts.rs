@@ -1,0 +1,181 @@
+//! What happens to each way of using a fact.
+
+mod project;
+
+use project::{error_of, Project};
+
+const PLAYBOOK: &str = "site.yml";
+const TEMPLATE: &str = "templates/hosts.j2";
+
+/// Checks what a file becomes, and gives what the program said.
+fn assert_becomes(name: &str, path: &str, before: &str, after: &str) -> String {
+    let project = Project::new(name);
+    project.write(path, before);
+    let output = project.run(&["--write"]);
+    assert_eq!(project.read(path), after);
+    error_of(&output)
+}
+
+fn assert_stays(name: &str, path: &str, text: &str) -> String {
+    assert_becomes(name, path, text, text)
+}
+
+#[test]
+fn a_fact_between_braces_gets_the_quotes_that_fit() {
+    assert_becomes(
+        "quotes",
+        PLAYBOOK,
+        "a: \"{{ ansible_fqdn }}\"\nb: '{{ ansible_fqdn }}'\nc: on {{ ansible_fqdn }}\n",
+        "a: \"{{ ansible_facts['fqdn'] }}\"\nb: '{{ ansible_facts[\"fqdn\"] }}'\nc: on {{ ansible_facts['fqdn'] }}\n",
+    );
+}
+
+#[test]
+fn a_condition_has_no_braces() {
+    assert_becomes(
+        "condition",
+        PLAYBOOK,
+        "- command: ls\n  when:\n    - ansible_os_family == \"Debian\"\n    - \"ansible_env.HOME is defined\"\n",
+        "- command: ls\n  when:\n    - ansible_facts['os_family'] == \"Debian\"\n    - \"ansible_facts['env'].HOME is defined\"\n",
+    );
+}
+
+#[test]
+fn a_condition_can_have_several_lines() {
+    assert_becomes(
+        "long_condition",
+        PLAYBOOK,
+        "- command: ls\n  when: >\n    ansible_system == 'Linux'\n    and ansible_memtotal_mb > 1024\n",
+        "- command: ls\n  when: >\n    ansible_facts['system'] == 'Linux'\n    and ansible_facts['memtotal_mb'] > 1024\n",
+    );
+}
+
+#[test]
+fn inside_braces_of_yaml_there_is_a_dot_because_brackets_are_not_allowed() {
+    assert_becomes(
+        "flow",
+        PLAYBOOK,
+        "roles:\n  - { role: web, when: ansible_os_family == 'RedHat' }\n",
+        "roles:\n  - { role: web, when: ansible_facts.os_family == 'RedHat' }\n",
+    );
+}
+
+#[test]
+fn debug_reads_its_variable_without_braces() {
+    assert_becomes(
+        "debug",
+        PLAYBOOK,
+        "- debug:\n    var: ansible_mounts\n- debug: var=ansible_mounts\n",
+        "- debug:\n    var: ansible_facts['mounts']\n- debug: var=ansible_facts.mounts\n",
+    );
+}
+
+#[test]
+fn the_facts_of_another_host() {
+    assert_becomes(
+        "hostvars",
+        TEMPLATE,
+        "{{ hostvars[host]['ansible_fqdn'] }} {{ hostvars[host].ansible_eth0.ipv4.address }}\n",
+        "{{ hostvars[host]['ansible_facts']['fqdn'] }} {{ hostvars[host].ansible_facts['eth0'].ipv4.address }}\n",
+    );
+}
+
+#[test]
+fn quotes_with_a_backslash_keep_it() {
+    assert_becomes(
+        "escaped",
+        PLAYBOOK,
+        "a: \"{{ hostvars[\\\"db\\\"][\\\"ansible_fqdn\\\"] }}\"\nb: '{{ hostvars[''db''][''ansible_fqdn''] }}'\n",
+        "a: \"{{ hostvars[\\\"db\\\"][\\\"ansible_facts\\\"][\\\"fqdn\\\"] }}\"\n\
+         b: '{{ hostvars[''db''][''ansible_facts''][''fqdn''] }}'\n",
+    );
+}
+
+#[test]
+fn an_interface_whose_name_is_in_a_variable() {
+    assert_becomes(
+        "interface",
+        TEMPLATE,
+        "{{ hostvars[host]['ansible_' + iface]['ipv4'] }} {{ vars['ansible_' ~ iface] }} {{ vars['ansible_eth' ~ n] }}\n",
+        "{{ hostvars[host]['ansible_facts'][iface]['ipv4'] }} {{ ansible_facts[iface] }} {{ ansible_facts['eth' ~ n] }}\n",
+    );
+}
+
+#[test]
+fn an_interface_with_an_unusual_name_has_an_address() {
+    assert_becomes(
+        "unusual",
+        TEMPLATE,
+        "{{ ansible_br_lan.ipv4.address }} {{ ansible_br_lan }}\n",
+        "{{ ansible_facts['br_lan'].ipv4.address }} {{ ansible_br_lan }}\n",
+    );
+}
+
+#[test]
+fn facts_of_a_list_of_hosts() {
+    assert_becomes(
+        "extract",
+        TEMPLATE,
+        "{{ all | map('extract', hostvars, 'ansible_fqdn') }}\n\
+         {{ all | map('extract', hostvars, ['ansible_eth0', 'mtu']) }}\n\
+         {{ all | map('extract', hostvars) | map(attribute='ansible_eth0.mtu') }}\n",
+        "{{ all | map('extract', hostvars, ['ansible_facts', 'fqdn']) }}\n\
+         {{ all | map('extract', hostvars, ['ansible_facts', 'eth0', 'mtu']) }}\n\
+         {{ all | map('extract', hostvars) | map(attribute='ansible_facts.eth0.mtu') }}\n",
+    );
+}
+
+#[test]
+fn variables_that_are_not_facts_stay() {
+    let text = "a: \"{{ ansible_host }} {{ ansible_user }} {{ ansible_python_interpreter }} {{ ansible_local.app }}\"\n\
+                b: \"{{ ansible_managed }} {{ ansible_check_mode }} {{ ansible_play_hosts }} {{ ansible_version.full }}\"\n";
+    assert_stays("not_facts", PLAYBOOK, text);
+}
+
+#[test]
+fn the_result_of_a_module_keeps_the_prefix() {
+    let text = "a: \"{{ result.ansible_facts.ansible_fqdn }} {{ result['ansible_facts']['ansible_fqdn'] }}\"\n";
+    let said = assert_stays("result", PLAYBOOK, text);
+    assert!(said.contains("0 to look at"), "{said}");
+}
+
+#[test]
+fn what_is_not_code_stays() {
+    let text = "# {{ ansible_fqdn }}\nname: Show ansible_fqdn\nmsg: !unsafe \"{{ ansible_fqdn }}\"\n";
+    assert_stays("not_code", PLAYBOOK, text);
+    let template =
+        "{# {{ ansible_fqdn }} #} {% raw %}{{ ansible_fqdn }}{% endraw %} ansible_fqdn {{ f(ansible_fqdn=1) }}\n";
+    assert_stays("not_code_template", TEMPLATE, template);
+}
+
+#[test]
+fn a_comment_of_the_result_is_code_for_jinja() {
+    assert_becomes("shell_comment", TEMPLATE, "# Host: {{ ansible_fqdn }}\n", "# Host: {{ ansible_facts['fqdn'] }}\n");
+}
+
+#[test]
+fn a_name_that_the_project_sets_is_reported() {
+    let text = "- set_fact:\n    ansible_domain: example.com\n- debug:\n    msg: \"{{ ansible_domain }}\"\n";
+    let said = assert_stays("set", PLAYBOOK, text);
+    assert!(said.contains("site.yml:4: look at ansible_domain, because "), "{said}");
+    assert!(said.contains("site.yml:2 gives it a value"), "{said}");
+}
+
+#[test]
+fn an_owner_that_is_not_known_is_reported() {
+    let said = assert_stays("owner", TEMPLATE, "{% for host in hosts %}{{ host.ansible_fqdn }}{% endfor %}\n");
+    assert!(said.contains("hosts.j2:1: look at ansible_fqdn"), "{said}");
+}
+
+#[test]
+fn a_name_in_a_text_is_reported() {
+    let said = assert_stays("text", PLAYBOOK, "- debug:\n  when: \"'ansible_fqdn' in hostvars[host]\"\n");
+    assert!(said.contains("site.yml:2: look at ansible_fqdn"), "{said}");
+}
+
+#[test]
+fn a_template_with_other_marks_is_reported() {
+    let text = "#jinja2: variable_start_string:'[%'\n[% ansible_fqdn %] {{ ansible_fqdn }}\n";
+    let said = assert_stays("marks", TEMPLATE, text);
+    assert!(said.contains("its first line changes the marks of Jinja"), "{said}");
+}

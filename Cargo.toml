@@ -1,0 +1,16 @@
+[package]
+name = "fixfacts"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Change ansible_os_family to ansible_facts['os_family'] in playbooks, roles and templates, before Ansible 2.24"
+license = "MIT"
+repository = "https://github.com/EyesTechno/fixfacts"
+keywords = ["cli", "ansible", "migration", "codemod", "yaml"]
+categories = ["command-line-utilities", "development-tools"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
