@@ -46,6 +46,18 @@ It looks at `.yml`, `.yaml` and `.j2` files, at everything inside a `templates` 
 
 With `--check` it ends with 1 if there is something to change. It ends with 2 if it could not read, write or understand a file, and changes the others. The places that it only tells you to look at do not make it fail. A project of 6,448 files takes about one second. In GitHub Actions, `--check` also puts the changes and those places next to the code of the pull request.
 
+With [pre-commit](https://pre-commit.com), which installs Rust if you do not have it, add this and run `pre-commit autoupdate --bleeding-edge`, which writes the last commit in `rev`:
+
+```yaml
+repos:
+  - repo: https://github.com/EyesTechno/fixfacts
+    rev: main
+    hooks:
+      - id: fixfacts
+```
+
+It looks at the whole project in each commit, and not only at the files that changed.
+
 Then try your playbooks as Ansible 2.24 will run them:
 
 ```bash

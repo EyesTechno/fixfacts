@@ -1,0 +1,8 @@
+- id: fixfacts
+  name: fixfacts
+  description: Changes ansible_os_family to ansible_facts['os_family'] in playbooks, roles and templates.
+  entry: fixfacts --write
+  language: rust
+  types: [text]
+  # Any file of the project can give a value to a name, so it has to see all of them and not only the changed ones.
+  pass_filenames: false
