@@ -3,6 +3,7 @@
 use crate::inventory;
 use crate::jinja::{self, Expression};
 use crate::project::Project;
+use crate::python;
 use crate::rewrite::{rewrite, Changes, Notation, Variables};
 use crate::scopes::Scopes;
 use crate::source::Source;
@@ -17,6 +18,8 @@ pub enum Language {
     Inventory,
     /// `ansible.cfg`, which has no Jinja.
     Settings,
+    /// Plugins and tests, which are never changed.
+    Python,
 }
 
 /// A template, one text of a YAML file or one line of an inventory.
@@ -38,6 +41,9 @@ const DELIMITER_OPTION: &str = "_string";
 
 pub fn convert(text: &str, language: Language, project: &Project) -> Result<Changes, String> {
     let mut all = Changes::default();
+    if language == Language::Python {
+        all.doubts = python::doubts(text);
+    }
     for part in parts(text, language)? {
         let mut scopes = Scopes::default();
         for expression in &part.expressions {
@@ -55,7 +61,7 @@ pub fn parts(text: &str, language: Language) -> Result<Vec<Part<'_>>, String> {
     match language {
         Language::Template => template_part(text).map(|part| vec![part]),
         Language::Inventory => Ok(inventory::lines(text).map(|line| inventory_part(text, line)).collect()),
-        Language::Settings => Ok(Vec::new()),
+        Language::Settings | Language::Python => Ok(Vec::new()),
         Language::Yaml => {
             let scalars = yaml::scalars(text).map_err(|Broken(position)| {
                 let line = line_of(text, position);

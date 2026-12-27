@@ -268,6 +268,12 @@ fn an_inventory_in_ini_format_gets_a_dot() {
 }
 
 #[test]
+fn python_code_is_only_reported() {
+    let said = assert_stays("python", "action_plugins/a.py", "import b\nname = task_vars['ansible_fqdn']\n");
+    assert!(said.contains("a.py:2: look at ansible_fqdn, because this Python code"), "{said}");
+}
+
+#[test]
 fn a_file_that_only_looks_like_an_inventory_stays() {
     assert_stays("not_inventory", "settings.ini", "[main]\nname={{ ansible_fqdn }}\n");
 }

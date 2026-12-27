@@ -10,6 +10,7 @@ mod inventory;
 mod jinja;
 mod options;
 mod project;
+mod python;
 mod rewrite;
 mod scopes;
 mod settings;
