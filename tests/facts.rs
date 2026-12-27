@@ -244,6 +244,125 @@ fn any_file_of_the_project_can_set_the_name() {
     }
 }
 
+const USE_OF_DOMAIN: &str = "- debug:\n    msg: \"{{ ansible_domain }}\"\n";
+const CHANGED_USE_OF_DOMAIN: &str = "- debug:\n    msg: \"{{ ansible_facts['domain'] }}\"\n";
+
+/// Two roles that use `ansible_domain`, `web` and `db`, and `common`, which `web` needs. A test gives it a value.
+fn project_with_test(name: &str, path: &str, text: &str) -> (Project, String) {
+    let project = Project::new(name);
+    for role in ["web", "db", "common"] {
+        project.write(&format!("roles/{role}/tasks/main.yml"), USE_OF_DOMAIN);
+    }
+    project.write("roles/web/meta/main.yml", "dependencies:\n  - role: acme.servers.common\n");
+    project.write(path, text);
+    let said = error_of(&project.run(&["--write"]));
+    (project, said)
+}
+
+#[test]
+fn a_value_of_a_test_stops_only_what_the_test_runs() {
+    let vars = "  vars:\n    ansible_domain: example.com\n";
+    for (number, (path, run)) in [
+        ("molecule/default/converge.yml", "  roles:\n    - web\n"),
+        ("molecule/default/converge.yml", "  roles:\n    - { role: acme.servers.web }\n"),
+        ("molecule/default/converge.yml", "  roles:\n    - role: \"{{ playbook_dir }}/../../roles/web\"\n"),
+        ("tests/web/site.yml", "  tasks:\n    - ansible.builtin.include_role:\n        name: web\n"),
+        ("tests/site.yml", "  tasks:\n    - import_role: name=web\n"),
+        ("tests/render.yml", "  vars_files:\n    - ../roles/web/meta/main.yml\n"),
+        ("tests/ansible.yml", "  tasks:\n    - import_tasks: \"{{ playbook_dir }}/../roles/web/tasks/main.yml\"\n"),
+        ("roles/web/molecule/default/converge.yml", "  tasks:\n    - include_tasks: ../../tasks/main.yml\n"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (project, said) =
+            project_with_test(&format!("test_of_role_{number}"), path, &format!("- hosts: all\n{vars}{run}"));
+        for role in ["web", "common"] {
+            assert_eq!(project.read(&format!("roles/{role}/tasks/main.yml")), USE_OF_DOMAIN, "{path} {run}{said}");
+        }
+        assert_eq!(project.read("roles/db/tasks/main.yml"), CHANGED_USE_OF_DOMAIN, "{path} {run}{said}");
+        assert!(said.contains(":3 gives it a value in a test that can run this"), "{said}");
+    }
+}
+
+#[test]
+fn a_value_of_a_scenario_arrives_at_the_playbooks_that_it_shares() {
+    let project = Project::new("shared_scenario");
+    project.write("roles/web/tasks/main.yml", USE_OF_DOMAIN);
+    project.write("roles/db/tasks/main.yml", USE_OF_DOMAIN);
+    let platforms = "provisioner:\n  playbooks:\n    converge: ../shared/converge.yml\n  inventory:\n    \
+                     host_vars:\n      web1:\n        ansible_domain: example.com\n";
+    project.write("molecule/debian/molecule.yml", platforms);
+    project.write("molecule/shared/converge.yml", "- hosts: all\n  roles: [web]\n");
+    project.run(&["--write"]);
+    assert_eq!(project.read("roles/web/tasks/main.yml"), USE_OF_DOMAIN);
+    assert_eq!(project.read("roles/db/tasks/main.yml"), CHANGED_USE_OF_DOMAIN);
+}
+
+/// The test can run anything, or the value can be for something that is not the test.
+#[test]
+fn a_value_of_a_test_that_is_not_understood_stops_all_the_project() {
+    let play = "- hosts: all\n  vars:\n    ansible_domain: example.com\n";
+    for (number, (path, text)) in [
+        ("molecule/default/converge.yml", format!("{play}  roles:\n    - \"{{{{ name }}}}\"\n")),
+        ("molecule/default/converge.yml", format!("{play}  roles:\n    - \"../../roles/{{{{ name }}}}\"\n")),
+        ("molecule/default/verify.yml", format!("{play}  tasks:\n    - include_tasks: \"{{{{ name }}}}\"\n")),
+        ("molecule/default/molecule.yml", "host_vars:\n  web1:\n    ansible_domain: example.com\n".to_string()),
+        ("tests/inventory/hosts", "[web]\nweb1 ansible_domain=example.com\n".to_string()),
+        ("tests/vars.yml", "ansible_domain: example.com\n".to_string()),
+        ("playbooks/web.yml", format!("{play}  roles: [web]\n")),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (project, said) = project_with_test(&format!("test_of_all_{number}"), path, text);
+        assert_eq!(project.read("roles/db/tasks/main.yml"), USE_OF_DOMAIN, "{path} {text}{said}");
+    }
+}
+
+/// Molecule runs each of its playbooks in a command of its own.
+#[test]
+fn a_value_of_a_playbook_does_not_arrive_at_the_others_of_its_scenario() {
+    let play = "- hosts: all\n  vars:\n    ansible_domain: example.com\n";
+    let project = Project::new("two_playbooks");
+    project.write("roles/web/tasks/main.yml", USE_OF_DOMAIN);
+    project.write("molecule/default/converge.yml", "- hosts: all\n  roles: [web]\n");
+    project.write("molecule/default/verify.yml", play);
+    project.run(&["--write"]);
+    assert_eq!(project.read("roles/web/tasks/main.yml"), CHANGED_USE_OF_DOMAIN);
+}
+
+#[test]
+fn a_test_that_the_project_runs_is_as_any_other_playbook() {
+    let project = Project::new("test_in_project");
+    project.write("roles/web/tasks/main.yml", USE_OF_DOMAIN);
+    project.write("tests/facts.yml", "- hosts: all\n  tasks:\n    - set_fact:\n        ansible_domain: a\n");
+    project.write("site.yml", "- import_playbook: tests/facts.yml\n- hosts: all\n  roles: [web]\n");
+    project.run(&["--write"]);
+    assert_eq!(project.read("roles/web/tasks/main.yml"), USE_OF_DOMAIN);
+}
+
+#[test]
+fn a_test_runs_the_role_of_the_repository_with_any_name() {
+    let project = Project::new("role_of_repository");
+    project.write("tasks/main.yml", USE_OF_DOMAIN);
+    project.write("tests/test.yml", "- hosts: all\n  vars:\n    ansible_domain: a\n  roles:\n    - acme.web\n");
+    project.run(&["--write"]);
+    assert_eq!(project.read("tasks/main.yml"), USE_OF_DOMAIN);
+}
+
+#[test]
+fn a_fact_that_only_a_test_gathers_is_not_known_in_the_project() {
+    let project = Project::new("gathered_in_test");
+    let use_of_packages = "- debug:\n    msg: \"{{ packages.nginx }}\"\n";
+    project.write("roles/web/tasks/main.yml", use_of_packages);
+    project
+        .write("tests/plugins/site.yml", &format!("- hosts: all\n  tasks:\n    - package_facts:\n{use_of_packages}"));
+    let said = error_of(&project.run(&["--write"]));
+    assert_eq!(project.read("roles/web/tasks/main.yml"), use_of_packages);
+    assert!(said.contains("look at packages, because no task in these files gathers it"), "{said}");
+}
+
 #[test]
 fn a_name_that_the_project_sets_stays_in_every_way_of_using_it() {
     let text = "{% set ansible_eth0 = {} %}{% set ansible_br_lan = {} %}\n\

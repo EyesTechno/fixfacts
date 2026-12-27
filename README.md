@@ -104,6 +104,8 @@ Nothing to change
 
 There the project has its own `ansible_domain`, for example with `set_fact`, and `ansible_facts['domain']` would be another value. It looks for that in the files that you give it, so give it the whole project, with its `group_vars` and inventories, and not only a role.
 
+A value from a playbook of `molecule` or `tests` counts only for the roles and files that the playbook runs. The other roles change. If it runs a role whose name is in a variable, or if the value is in an inventory or a file of variables of `tests`, it counts for the whole project.
+
 A name that is put together, as in `vars['ansible_' + x]`, changes only if it is surely a fact: when `.ipv4`, `.ipv6` or `.macaddress` comes after it, or when `x` goes through `ansible_interfaces` or a list of facts in the same template. If not, `x` could be `user` or `host`, which are not in `ansible_facts`.
 
 ## Facts without the prefix

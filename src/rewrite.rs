@@ -7,7 +7,7 @@ use crate::facts::{
     can_start_fact, fact_of, is_common_name, is_interface, is_name_letter, is_short_fact, mentions_fact, PREFIX,
 };
 use crate::jinja::{Kind, Token};
-use crate::project::{Meaning, Project};
+use crate::project::{Meaning, View};
 use crate::scopes::{dash_replacement, Scopes, KEEPING_FILTERS};
 use crate::source::{Edit, Source};
 use std::ops::Range;
@@ -56,7 +56,7 @@ const BLOCKS_WITH_NAME: [&str; 3] = ["block", "endblock", "endmacro"];
 /// What is known of the variables in the place of an expression.
 #[derive(Clone, Copy)]
 pub struct Variables<'a> {
-    pub project: &'a Project,
+    pub project: View<'a>,
     pub scopes: &'a Scopes,
 }
 
@@ -165,11 +165,11 @@ impl<'a> Rewriter<'a> {
         let is_possible = |name: &str| {
             name.starts_with(&start) && fact_of(name).is_some_and(|fact| is_interface(fact) || !has_address)
         };
-        let set = self.variables.project.find_assigned(is_possible);
-        if let Some((name, place)) = set {
-            self.doubt(index, &format!("{place} gives a value to {name}"));
+        let reason = self.variables.project.find_assigned(is_possible);
+        if let Some(reason) = &reason {
+            self.doubt(index, reason);
         }
-        set.is_some()
+        reason.is_some()
     }
 
     /// The name of the fact in this token. A name that is not known is an interface if it has an address.

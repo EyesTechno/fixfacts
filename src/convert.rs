@@ -2,7 +2,7 @@
 
 use crate::inventory;
 use crate::jinja::{self, Expression};
-use crate::project::Project;
+use crate::project::View;
 use crate::python;
 use crate::rewrite::{rewrite, Changes, Notation, Variables};
 use crate::scopes::Scopes;
@@ -39,7 +39,7 @@ const DEBUG_ARGUMENT: &str = "var=";
 const TEMPLATE_OPTIONS: &str = "#jinja2:";
 const DELIMITER_OPTION: &str = "_string";
 
-pub fn convert(text: &str, language: Language, project: &Project) -> Result<Changes, String> {
+pub fn convert(text: &str, language: Language, project: View) -> Result<Changes, String> {
     let mut all = Changes::default();
     if language == Language::Python {
         all.doubts = python::doubts(text);

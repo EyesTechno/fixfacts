@@ -96,6 +96,6 @@ fn names_set_by(scalar: &Scalar, value: &str) -> Vec<String> {
     Vec::new()
 }
 
-fn short_name(module: &str) -> &str {
+pub fn short_name(module: &str) -> &str {
     COLLECTIONS.iter().find_map(|collection| module.strip_prefix(collection)).unwrap_or(module)
 }
