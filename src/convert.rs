@@ -1,7 +1,8 @@
 //! Finds the Jinja of a file and changes its facts.
 
 use crate::jinja::{self, Expression};
-use crate::rewrite::{rewrite, Changes, Notation, SetNames, Variables};
+use crate::project::Project;
+use crate::rewrite::{rewrite, Changes, Notation, Variables};
 use crate::scopes::Scopes;
 use crate::source::Source;
 use crate::yaml::{self, Broken, Scalar, Style};
@@ -29,13 +30,13 @@ const DEBUG_ARGUMENT: &str = "var=";
 const TEMPLATE_OPTIONS: &str = "#jinja2:";
 const DELIMITER_OPTION: &str = "_string";
 
-pub fn convert(text: &str, language: Language, set_names: &SetNames) -> Result<Changes, String> {
+pub fn convert(text: &str, language: Language, project: &Project) -> Result<Changes, String> {
     let mut all = Changes::default();
     for part in parts(text, language)? {
         let mut scopes = Scopes::default();
         for expression in &part.expressions {
             scopes.enter(expression);
-            let variables = Variables { set_names, scopes: &scopes };
+            let variables = Variables { project, scopes: &scopes };
             let changes = rewrite(&part.source, expression, variables, part.notation);
             all.edits.extend(changes.edits);
             all.doubts.extend(changes.doubts);

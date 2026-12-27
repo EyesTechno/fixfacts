@@ -3,11 +3,13 @@
 //! The same name can be a variable, a key of `hostvars`, a key of the result of a module (which keeps the
 //! prefix) or just a text. What is not surely a fact stays as it is, and is reported as a doubt.
 
-use crate::facts::{can_start_fact, fact_of, is_interface, is_name_letter, mentions_fact, PREFIX};
+use crate::facts::{
+    can_start_fact, fact_of, is_common_name, is_interface, is_name_letter, is_short_fact, mentions_fact, PREFIX,
+};
 use crate::jinja::{Kind, Token};
+use crate::project::{Meaning, Project};
 use crate::scopes::{dash_replacement, Scopes, KEEPING_FILTERS};
 use crate::source::{Edit, Source};
-use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// How to write the name of a fact, so that it does not close the quotes around the expression.
@@ -27,9 +29,6 @@ pub struct Doubt {
     pub reason: String,
 }
 
-/// The facts that the project gives a value to, and the place where it does.
-pub type SetNames = BTreeMap<String, String>;
-
 #[derive(Debug, Default)]
 pub struct Changes {
     pub edits: Vec<Edit>,
@@ -39,6 +38,7 @@ pub struct Changes {
 const NOT_SURELY_A_HOST: &str = "it is not clear if this is the facts of a host or the result of a module";
 const NAME_IN_A_TEXT: &str = "the name is in a text";
 const NAME_NOT_KNOWN: &str = "the rest of the name is put together, and it may not be a fact, as ansible_user";
+const MAYBE_A_LIST: &str = "it is not used as the dictionary that the fact is, and it may be a list from outside";
 
 const HOSTVARS: &str = "hostvars";
 const VARS: &str = "vars";
@@ -50,11 +50,13 @@ const PLACEHOLDER: &str = "%s";
 const FILTERS_BY_ATTRIBUTE: [&str; 3] = ["selectattr", "rejectattr", "groupby"];
 /// Only the facts of a network interface have these, so they tell that a name such as `ansible_br_lan` is one.
 const INTERFACE_KEYS: [&str; 3] = ["ipv4", "ipv6", "macaddress"];
+/// The word after these is the name of a block, as in `{% block services %}`.
+const BLOCKS_WITH_NAME: [&str; 3] = ["block", "endblock", "endmacro"];
 
 /// What is known of the variables in the place of an expression.
 #[derive(Clone, Copy)]
 pub struct Variables<'a> {
-    pub set_names: &'a SetNames,
+    pub project: &'a Project,
     pub scopes: &'a Scopes,
 }
 
@@ -103,29 +105,57 @@ impl<'a> Rewriter<'a> {
     }
 
     fn rewrite_name(&mut self, index: usize) {
+        let name = &self.tokens[index].value;
         let Some(fact) = self.fact_at(index) else { return };
-        let is_filter = self.is_symbol_before(index, 1, "|");
-        let is_argument_name = self.is_symbol_after(index, "=");
-        if is_filter || is_argument_name {
+        if self.is_not_a_variable(index) {
             return;
         }
         let is_attribute = self.is_symbol_before(index, 1, ".");
         let owner = if is_attribute { self.owner_before(index - 1) } else { Owner::Host };
         match owner {
             Owner::Result => {}
-            _ if self.is_set_in_project(index, &self.tokens[index].value) => {}
+            // `item.packages` is an ordinary key.
+            Owner::Other if is_short_fact(name) => {}
+            _ if self.has_other_meaning(index, name, index) => {}
             Owner::Host => self.edit(self.tokens[index].range.clone(), self.reference(&fact)),
             Owner::Variables | Owner::Other => self.doubt(index, NOT_SURELY_A_HOST),
         }
     }
 
-    /// Reports the name if the project gives it a value, which `ansible_facts` would not have.
-    fn is_set_in_project(&mut self, index: usize, name: &str) -> bool {
-        let place = self.variables.set_names.get(name);
-        if let Some(place) = place {
-            self.doubt(index, &format!("{place} gives it a value"));
+    /// Whether this is the name of a filter, a macro, a block or an argument.
+    fn is_not_a_variable(&self, index: usize) -> bool {
+        let is_block = self.before(index, 1).is_some_and(|token| BLOCKS_WITH_NAME.contains(&token.value.as_str()));
+        is_block
+            || self.is_symbol_before(index, 1, "|")
+            || self.is_symbol_after(index, "=")
+            || self.is_symbol_after(index, "(")
+    }
+
+    /// Whether the name is a variable or can be one, and then it is reported. `end` is the last word of the
+    /// reference, which is not the name in `hostvars[host]['packages']`.
+    fn has_other_meaning(&mut self, index: usize, name: &str, end: usize) -> bool {
+        let is_list = is_common_name(name) && !self.is_used_as_dictionary(index, end);
+        match self.variables.project.meaning_of(name) {
+            Meaning::Fact if is_list => self.doubt(index, MAYBE_A_LIST),
+            Meaning::Fact => return false,
+            Meaning::Variable => {}
+            // `name: "{{ packages }}"` with the list of a role is not the fact.
+            Meaning::NotSure(_) if is_list => {}
+            Meaning::NotSure(reason) => self.doubt(index, &reason),
         }
-        place.is_some()
+        true
+    }
+
+    /// `packages['nginx']`, `packages.nginx`, `'nginx' in packages`, `packages is defined` or
+    /// `packages | dict2items`.
+    fn is_used_as_dictionary(&self, start: usize, end: usize) -> bool {
+        let is_loop = self.tokens.iter().find(|token| token.kind == Kind::Name).is_some_and(|name| name.is_name("for"));
+        let is_searched = !is_loop && self.before(start, 1).is_some_and(|token| token.is_name("in"));
+        let is_tested = self.tokens.get(end + 1).is_some_and(|token| token.is_name("is"));
+        let is_listed = self.is_symbol_after(end, "|")
+            && self.tokens.get(end + 2).is_some_and(|filter| filter.is_name("dict2items"));
+        let has_key = self.is_symbol_after(end, ".") || self.is_symbol_after(end, "[");
+        is_searched || is_tested || is_listed || has_key
     }
 
     /// The same for `'ansible_' + name`, where `name` can be that of a fact with a value of the project.
@@ -135,7 +165,7 @@ impl<'a> Rewriter<'a> {
         let is_possible = |name: &str| {
             name.starts_with(&start) && fact_of(name).is_some_and(|fact| is_interface(fact) || !has_address)
         };
-        let set = self.variables.set_names.iter().find(|(name, _)| is_possible(name));
+        let set = self.variables.project.find_assigned(is_possible);
         if let Some((name, place)) = set {
             self.doubt(index, &format!("{place} gives a value to {name}"));
         }
@@ -145,7 +175,7 @@ impl<'a> Rewriter<'a> {
     /// The name of the fact in this token. A name that is not known is an interface if it has an address.
     fn fact_at(&self, index: usize) -> Option<String> {
         let value = &self.tokens[index].value;
-        if let Some(fact) = fact_of(value) {
+        if let Some(fact) = key_of_fact(value) {
             return Some(fact.to_string());
         }
         value.strip_prefix(PREFIX).filter(|_| self.has_address_after(index)).map(str::to_string)
@@ -215,7 +245,7 @@ impl<'a> Rewriter<'a> {
 
     fn rewrite_text(&mut self, index: usize) {
         let value = self.tokens[index].value.as_str();
-        if !value.contains(PREFIX) {
+        if !value.contains(PREFIX) && !is_short_fact(first_key(value)) {
             return;
         }
         if self.is_extracted(index) {
@@ -241,15 +271,21 @@ impl<'a> Rewriter<'a> {
         }
         let value = &self.tokens[index].value;
         let is_whole_key = self.is_symbol_after(index, "]");
-        let start = if is_whole_key { fact_of(value) } else { self.start_of_fact(index) };
+        let start = if is_whole_key { key_of_fact(value) } else { self.start_of_fact(index) };
         let Some(start) = start else { return false };
+        if owner == Owner::Other && is_short_fact(value) {
+            return true;
+        }
         if !is_whole_key && !self.is_surely_fact(index, start) {
             self.doubt(index, NAME_NOT_KNOWN);
             return true;
         }
-        let is_set =
-            if is_whole_key { self.is_set_in_project(index, value) } else { self.can_be_set_in_project(index) };
-        if is_set {
+        let stays = if is_whole_key {
+            self.has_other_meaning(index, value, index + 1)
+        } else {
+            self.can_be_set_in_project(index)
+        };
+        if stays {
             return true;
         }
         let (old_key, key) = self.key_without_prefix(index, start);
@@ -321,8 +357,8 @@ impl<'a> Rewriter<'a> {
 
     fn rewrite_extracted(&mut self, index: usize) {
         let name = &self.tokens[index].value;
-        let Some(fact) = fact_of(name) else { return };
-        if self.is_set_in_project(index, name) {
+        let Some(fact) = key_of_fact(name) else { return };
+        if self.has_other_meaning(index, name, index) {
             return;
         }
         let path = format!("{}, {}", self.same_quotes(index, RESULT_KEY), self.same_quotes(index, fact));
@@ -379,9 +415,9 @@ impl<'a> Rewriter<'a> {
 
     fn rewrite_attribute(&mut self, index: usize) {
         let value = &self.tokens[index].value;
-        let name = value.split('.').next().unwrap_or(value);
-        let Some(fact) = fact_of(name) else { return };
-        if self.is_set_in_project(index, name) {
+        let name = first_key(value);
+        let Some(fact) = key_of_fact(name) else { return };
+        if self.has_other_meaning(index, name, index) {
             return;
         }
         let path = format!("{RESULT_KEY}.{fact}{}", &value[name.len()..]);
@@ -406,4 +442,14 @@ impl<'a> Rewriter<'a> {
         let position = self.source.file_range(token.range.clone()).start;
         self.changes.doubts.push(Doubt { position, name, reason: reason.to_string() });
     }
+}
+
+/// The key in `ansible_facts` of a name, with or without prefix.
+fn key_of_fact(name: &str) -> Option<&str> {
+    fact_of(name).or(Some(name).filter(|name| is_short_fact(name)))
+}
+
+/// `ansible_eth0` in `ansible_eth0.mtu`.
+fn first_key(path: &str) -> &str {
+    path.split('.').next().unwrap_or(path)
 }
