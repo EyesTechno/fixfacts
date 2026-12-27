@@ -4,7 +4,7 @@
 use crate::assignments::short_name;
 use crate::convert::Language;
 use crate::references::{places_in, Place};
-use crate::units::{portable, unit_of, Kind, Unit};
+use crate::units::{portable, project_folder, unit_of, Kind, Unit};
 use crate::yaml::{self, Scalar};
 use crate::Text;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,8 +27,10 @@ const HIDDEN_FOLDER_OF_MOLECULE: &str = ".config";
 
 #[derive(Default)]
 pub struct Reach {
+    /// The folder that has all the files. Every other path here starts in it.
+    project_folder: String,
     units: Vec<Unit>,
-    /// The unit of each file, by its portable path.
+    /// The unit of each file, by its path in the project.
     unit_of_file: BTreeMap<String, usize>,
     /// What each unit runs or reads.
     mentions: Vec<Mentions>,
@@ -52,10 +54,12 @@ struct Mentions {
 
 impl Reach {
     pub fn new(texts: &[Text]) -> Self {
-        let mut reach = Self::default();
+        let paths: Vec<_> = texts.iter().map(|text| portable(&text.path)).collect();
+        let project_folder = project_folder(paths.iter().map(String::as_str));
+        let mut reach = Self { project_folder, ..Self::default() };
         texts.iter().for_each(|text| reach.add_unit(text));
         for text in texts.iter().filter(|text| text.language == Language::Yaml) {
-            let path = portable(&text.path);
+            let path = reach.path_in_project(&text.path);
             if !is_of_other_tool(&path) {
                 reach.add_mentions(&path, &text.content);
             }
@@ -65,7 +69,7 @@ impl Reach {
 
     /// Where the values of a file can arrive: to all that is with it in a run, which can start in any part.
     pub fn of_values_in(&self, path: &str) -> Arrival {
-        let path = portable(path);
+        let path = self.path_in_project(path);
         if !self.enclosed.contains(&path) {
             return Arrival::Everywhere;
         }
@@ -93,12 +97,17 @@ impl Reach {
     pub fn arrives(&self, arrival: &Arrival, reader: &str) -> bool {
         match arrival {
             Arrival::Everywhere => true,
-            Arrival::Units(units) => units.contains(&self.unit_of_file[&portable(reader)]),
+            Arrival::Units(units) => units.contains(&self.unit_of_file[&self.path_in_project(reader)]),
         }
     }
 
     pub fn is_test(&self, path: &str) -> bool {
-        self.unit_of_file.get(&portable(path)).is_some_and(|&unit| self.units[unit].is_test())
+        self.units[self.unit_of_file[&self.path_in_project(path)]].is_test()
+    }
+
+    fn path_in_project(&self, path: &str) -> String {
+        let path = portable(path);
+        path.strip_prefix(&self.project_folder).unwrap_or(&path).trim_start_matches('/').to_string()
     }
 
     /// All that `start` runs or reads, and what that runs.
@@ -113,7 +122,7 @@ impl Reach {
     }
 
     fn add_unit(&mut self, text: &Text) {
-        let path = portable(&text.path);
+        let path = self.path_in_project(&text.path);
         let unit = unit_of(&path);
         if is_enclosed(&unit, text) {
             self.enclosed.insert(path.clone());
