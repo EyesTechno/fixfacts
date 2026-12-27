@@ -1,6 +1,6 @@
 [package]
 name = "fixfacts"
-version = "0.2.1"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.80"
 description = "Change ansible_os_family to ansible_facts['os_family'] in playbooks, roles and templates, before Ansible 2.24"
