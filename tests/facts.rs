@@ -459,6 +459,30 @@ fn a_name_without_prefix_with_another_value_stays() {
 }
 
 #[test]
+fn a_file_of_another_tool_gives_no_value_to_a_name_without_prefix() {
+    let use_of_services = "- debug:\n    msg: \"{{ services['nginx.service'] }}\"\n";
+    let text = format!("{GATHER}{use_of_services}");
+    let changed = text.replace("services['", "ansible_facts['services']['");
+    for (number, (path, expected)) in [
+        (".travis.yml", &changed),
+        ("roles/web/.gitlab-ci.yml", &changed),
+        (".github/workflows/test.yml", &changed),
+        ("docker-compose.yml", &changed),
+        ("roles/docker-compose/defaults/main.yml", &text),
+        (".vars/main.yml", &text),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let project = Project::new(&format!("other_tool_{number}"));
+        project.write(PLAYBOOK, &text);
+        project.write(path, "services: {}\n");
+        project.run(&["--write"]);
+        assert_eq!(project.read(PLAYBOOK), **expected, "{path}");
+    }
+}
+
+#[test]
 fn a_list_of_packages_is_not_the_fact() {
     let text = format!("{GATHER}- apt:\n    name: \"{{{{ packages }}}}\"\n");
     let said = assert_stays("list", PLAYBOOK, &text);
