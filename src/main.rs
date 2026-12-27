@@ -2,6 +2,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
+mod assignments;
 mod convert;
 mod facts;
 mod files;
@@ -73,7 +74,7 @@ fn run() -> Result<u8, String> {
 fn names_set_in(texts: &[Text]) -> SetNames {
     let mut names = SetNames::new();
     for Text { path, language, content } in texts {
-        for (name, position) in convert::set_names(content, *language) {
+        for (name, position) in assignments::assigned_names(content, *language) {
             names.entry(name).or_insert_with(|| format!("{path}:{}", line_of(content, position)));
         }
     }

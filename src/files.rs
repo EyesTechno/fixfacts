@@ -12,6 +12,7 @@ pub struct File {
 }
 
 const TEMPLATE_FOLDER: &str = "templates";
+const VARIABLE_FOLDERS: [&str; 2] = ["group_vars", "host_vars"];
 /// Folders of git and of installed packages.
 const SKIPPED_FOLDERS: [&str; 7] = [".git", ".ansible", ".cache", ".tox", ".venv", "venv", "node_modules"];
 
@@ -50,14 +51,17 @@ fn is_skipped(folder: &OsStr) -> bool {
     SKIPPED_FOLDERS.iter().any(|skipped| folder == *skipped)
 }
 
-/// All that is in `templates` is a template, also a `.yml`.
+/// All that is in `templates` is a template, also a `.yml`. The variables of a host or group are YAML, also in a
+/// file with only its name, such as `host_vars/web.example.com`.
 fn language_of(path: &Path) -> Option<Language> {
     let folder = path.parent().unwrap_or(path);
-    let is_in_templates = folder.components().any(|part| part.as_os_str() == TEMPLATE_FOLDER);
+    let is_in = |names: &[&str]| folder.components().any(|part| names.iter().any(|name| part.as_os_str() == *name));
     match path.extension().and_then(OsStr::to_str) {
         Some("j2" | "jinja" | "jinja2") => Some(Language::Template),
-        _ if is_in_templates => Some(Language::Template),
+        _ if is_in(&[TEMPLATE_FOLDER]) => Some(Language::Template),
         Some("yml" | "yaml") => Some(Language::Yaml),
+        Some("md" | "txt" | "py" | "sh") => None,
+        _ if is_in(&VARIABLE_FOLDERS) => Some(Language::Yaml),
         _ => None,
     }
 }

@@ -7,7 +7,7 @@ use crate::facts::{can_start_fact, fact_of, is_interface, is_name_letter, mentio
 use crate::jinja::{Kind, Token};
 use crate::scopes::{dash_replacement, Scopes};
 use crate::source::{Edit, Source};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// How to write the name of a fact, so that it does not close the quotes around the expression.
@@ -28,7 +28,7 @@ pub struct Doubt {
 }
 
 /// The facts that the project gives a value to, and the place where it does.
-pub type SetNames = HashMap<String, String>;
+pub type SetNames = BTreeMap<String, String>;
 
 #[derive(Debug, Default)]
 pub struct Changes {
@@ -113,19 +113,33 @@ impl<'a> Rewriter<'a> {
         let owner = if is_attribute { self.owner_before(index - 1) } else { Owner::Host };
         match owner {
             Owner::Result => {}
-            _ if self.is_set_in_project(index) => {}
+            _ if self.is_set_in_project(index, &self.tokens[index].value) => {}
             Owner::Host => self.edit(self.tokens[index].range.clone(), self.reference(&fact)),
             Owner::Variables | Owner::Other => self.doubt(index, NOT_SURELY_A_HOST),
         }
     }
 
     /// Reports the name if the project gives it a value, which `ansible_facts` would not have.
-    fn is_set_in_project(&mut self, index: usize) -> bool {
-        let place = self.variables.set_names.get(&self.tokens[index].value);
+    fn is_set_in_project(&mut self, index: usize, name: &str) -> bool {
+        let place = self.variables.set_names.get(name);
         if let Some(place) = place {
             self.doubt(index, &format!("{place} gives it a value"));
         }
         place.is_some()
+    }
+
+    /// The same for `'ansible_' + name`, where `name` can be that of a fact with a value of the project.
+    fn can_be_set_in_project(&mut self, index: usize) -> bool {
+        let start = self.tokens[index].value.replace(PLACEHOLDER, "");
+        let has_address = self.closing_bracket(index - 1).is_some_and(|closing| self.has_address_after(closing));
+        let is_possible = |name: &str| {
+            name.starts_with(&start) && fact_of(name).is_some_and(|fact| is_interface(fact) || !has_address)
+        };
+        let set = self.variables.set_names.iter().find(|(name, _)| is_possible(name));
+        if let Some((name, place)) = set {
+            self.doubt(index, &format!("{place} gives a value to {name}"));
+        }
+        set.is_some()
     }
 
     /// The name of the fact in this token. A name that is not known is an interface if it has an address.
@@ -228,11 +242,13 @@ impl<'a> Rewriter<'a> {
         let is_whole_key = self.is_symbol_after(index, "]");
         let start = if is_whole_key { fact_of(value) } else { self.start_of_fact(index) };
         let Some(start) = start else { return false };
-        if self.is_set_in_project(index) {
-            return true;
-        }
         if !is_whole_key && !self.is_surely_fact(index, start) {
             self.doubt(index, NAME_NOT_KNOWN);
+            return true;
+        }
+        let is_set =
+            if is_whole_key { self.is_set_in_project(index, value) } else { self.can_be_set_in_project(index) };
+        if is_set {
             return true;
         }
         let (old_key, key) = self.key_without_prefix(index, start);
@@ -303,7 +319,11 @@ impl<'a> Rewriter<'a> {
     }
 
     fn rewrite_extracted(&mut self, index: usize) {
-        let Some(fact) = fact_of(&self.tokens[index].value) else { return };
+        let name = &self.tokens[index].value;
+        let Some(fact) = fact_of(name) else { return };
+        if self.is_set_in_project(index, name) {
+            return;
+        }
         let path = format!("{}, {}", self.same_quotes(index, RESULT_KEY), self.same_quotes(index, fact));
         let is_in_list = self.is_symbol_before(index, 1, "[");
         let range = self.tokens[index].range.clone();
@@ -329,6 +349,9 @@ impl<'a> Rewriter<'a> {
         let value = &self.tokens[index].value;
         let name = value.split('.').next().unwrap_or(value);
         let Some(fact) = fact_of(name) else { return };
+        if self.is_set_in_project(index, name) {
+            return;
+        }
         let path = format!("{RESULT_KEY}.{fact}{}", &value[name.len()..]);
         self.edit(self.tokens[index].range.clone(), self.same_quotes(index, &path));
     }

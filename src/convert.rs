@@ -1,6 +1,5 @@
 //! Finds the Jinja of a file and changes its facts.
 
-use crate::facts::fact_of;
 use crate::jinja::{self, Expression};
 use crate::rewrite::{rewrite, Changes, Notation, SetNames, Variables};
 use crate::scopes::Scopes;
@@ -14,9 +13,9 @@ pub enum Language {
 }
 
 /// A template, or one text of a YAML file.
-struct Part<'a> {
-    source: Source<'a>,
-    expressions: Vec<Expression>,
+pub struct Part<'a> {
+    pub source: Source<'a>,
+    pub expressions: Vec<Expression>,
     notation: Notation,
 }
 
@@ -25,9 +24,6 @@ const CONDITIONS: [&str; 6] = ["when", "changed_when", "failed_when", "until", "
 const DEBUG_MODULES: [&str; 2] = ["debug", "ansible.builtin.debug"];
 /// `debug: var=ansible_fqdn`, in one line.
 const DEBUG_ARGUMENT: &str = "var=";
-const SET_FACT_MODULES: [&str; 2] = ["set_fact", "ansible.builtin.set_fact"];
-/// The values of these keys are names for a variable.
-const NAMING_KEYS: [&str; 2] = ["register", "loop_var"];
 
 /// The first line of a template can change `{{` for something else: `#jinja2: variable_start_string:'[%'`.
 const TEMPLATE_OPTIONS: &str = "#jinja2:";
@@ -48,43 +44,7 @@ pub fn convert(text: &str, language: Language, set_names: &SetNames) -> Result<C
     Ok(all)
 }
 
-/// The names of facts that a file gives a value to, and where. They are variables of the project.
-pub fn set_names(text: &str, language: Language) -> Vec<(String, usize)> {
-    let mut names = Vec::new();
-    for Part { source, expressions, .. } in parts(text, language).unwrap_or_default() {
-        for token in expressions.iter().flat_map(|expression| jinja::assigned_names(expression)) {
-            names.push((token.value.clone(), source.file_range(token.range.clone()).start));
-        }
-    }
-    if language == Language::Yaml {
-        for scalar in yaml::scalars(text).unwrap_or_default() {
-            let names_here = names_set_by(&scalar, &text[scalar.range.clone()]);
-            names.extend(names_here.into_iter().map(|name| (name, scalar.range.start)));
-        }
-    }
-    names.retain(|(name, _)| fact_of(name).is_some());
-    names
-}
-
-fn names_set_by(scalar: &Scalar, value: &str) -> Vec<String> {
-    let key = scalar.key.as_str();
-    let is_set_fact = SET_FACT_MODULES.contains(&key);
-    if scalar.is_key {
-        // The keys that are under no other key are the variables of a file such as `defaults/main.yml`.
-        let is_variable = is_set_fact || key == "vars" || key.is_empty();
-        return if is_variable { vec![value.to_string()] } else { Vec::new() };
-    }
-    if NAMING_KEYS.contains(&key) {
-        return vec![value.to_string()];
-    }
-    if is_set_fact {
-        let arguments = value.split_whitespace().filter_map(|argument| argument.split_once('='));
-        return arguments.map(|(name, _)| name.to_string()).collect();
-    }
-    Vec::new()
-}
-
-fn parts(text: &str, language: Language) -> Result<Vec<Part<'_>>, String> {
+pub fn parts(text: &str, language: Language) -> Result<Vec<Part<'_>>, String> {
     match language {
         Language::Template => template_part(text).map(|part| vec![part]),
         Language::Yaml => {
