@@ -12,11 +12,14 @@ mod jinja;
 mod options;
 mod project;
 mod python;
+mod reach;
+mod references;
 mod rewrite;
 mod scopes;
 mod settings;
 mod source;
 mod totals;
+mod units;
 mod yaml;
 
 use annotations::{annotation, Level};
@@ -59,10 +62,7 @@ fn run() -> Result<u8, String> {
         }
     }
     // Any file of the project can give a value to a name, so this looks at all of them before any change.
-    let mut project = Project::default();
-    for Text { path, language, content } in &texts {
-        project.add_file(path, content, *language);
-    }
+    let project = Project::new(&texts);
     texts.iter().filter(|text| text.language == Language::Settings).for_each(explain_option);
     let mut totals = Totals::default();
     for text in &texts {
@@ -85,7 +85,7 @@ fn explain_option(settings: &Text) {
 /// A file that cannot be understood stays as it is and does not stop the others.
 fn fix(text: &Text, project: &Project, mode: Mode, totals: &mut Totals) -> Result<(), String> {
     let Text { path, language, content } = text;
-    let changes = match convert::convert(content, *language, project) {
+    let changes = match convert::convert(content, *language, project.seen_from(path)) {
         Ok(changes) => changes,
         Err(_) if !facts::mentions_fact(content) => return Ok(()),
         Err(reason) => {
