@@ -78,7 +78,8 @@ fn language_of(path: &Path) -> Option<Language> {
         _ if is_in(&[TEMPLATE_FOLDER]) => Some(Language::Template),
         Some("yml" | "yaml") => Some(Language::Yaml),
         _ if path.file_name().is_some_and(|name| name == settings::FILE_NAME) => Some(Language::Settings),
-        Some("md" | "txt" | "py" | "sh") => None,
+        Some("py") => Some(Language::Python),
+        Some("md" | "txt" | "sh") => None,
         _ if is_in(&VARIABLE_FOLDERS) => Some(Language::Yaml),
         _ => None,
     }

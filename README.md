@@ -109,7 +109,7 @@ Search and replace here means the same list of facts, in all the lines that are 
 ## What it does not do
 
 - Facts of your own modules, and network interfaces with an unusual name, unless `.ipv4`, `.ipv6` or `.macaddress` comes after it.
-- Python code.
+- Python code, such as plugins. It only tells you where one reads `task_vars['ansible_fqdn']` or something like that.
 
 ## Licence
 
