@@ -44,7 +44,7 @@ fixfacts --check roles/     # for CI: show the lines and fail if there are any
 
 It looks at `.yml`, `.yaml` and `.j2` files, at everything inside a `templates` folder and at inventories in INI format. Commit your work before `--write`, so that `git diff` shows what changed and `git restore .` undoes it.
 
-With `--check` it ends with 1 if there is something to change. It ends with 2 if it could not read, write or understand a file, and changes the others. The places that it only tells you to look at do not make it fail. A project of 6,448 files takes about one second.
+With `--check` it ends with 1 if there is something to change. It ends with 2 if it could not read, write or understand a file, and changes the others. The places that it only tells you to look at do not make it fail. A project of 6,448 files takes about one second. In GitHub Actions, `--check` also puts the changes and those places next to the code of the pull request.
 
 Then try your playbooks as Ansible 2.24 will run them:
 
