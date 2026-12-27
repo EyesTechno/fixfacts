@@ -6,6 +6,7 @@ use crate::facts::is_short_fact;
 use crate::reach::{Arrival, Reach};
 use crate::Text;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::Path;
 
 pub struct Project {
@@ -38,8 +39,10 @@ pub enum Meaning {
     NotSure(String),
 }
 
-/// In the files of Docker Compose, `services` is not a variable of Ansible.
+/// The start of the names of the files of Docker Compose, where `services` is not a variable of Ansible.
 const COMPOSE_FILES: [&str; 2] = ["docker-compose", "compose."];
+/// The same for the files and folders of CI, which can also have `packages: write`.
+const CI_FILES: [&str; 5] = [".github", ".gitlab-ci", ".travis", ".drone", ".woodpecker"];
 
 impl Project {
     pub fn new(texts: &[Text]) -> Self {
@@ -49,10 +52,9 @@ impl Project {
     }
 
     fn add_file(&mut self, Text { path, language, content }: &Text) {
-        let file_name = Path::new(path).file_name().unwrap_or_default().to_string_lossy();
-        let is_compose = COMPOSE_FILES.iter().any(|start| file_name.starts_with(start));
+        let is_of_other_tool = is_of_other_tool(path);
         let mut names = assigned_names(content, *language);
-        names.retain(|(name, _)| !(is_compose && is_short_fact(name)));
+        names.retain(|(name, _)| !(is_of_other_tool && is_short_fact(name)));
         let gathered = if *language == Language::Yaml { gathered_facts(content) } else { Vec::new() };
         if names.is_empty() && gathered.is_empty() {
             return;
@@ -72,6 +74,16 @@ impl Project {
     pub fn seen_from<'a>(&'a self, reader: &'a str) -> View<'a> {
         View { project: self, reader }
     }
+}
+
+fn is_of_other_tool(path: &str) -> bool {
+    let starts_with = |part: &OsStr, starts: &[&str]| {
+        let part = part.to_string_lossy();
+        starts.iter().any(|start| part.starts_with(start))
+    };
+    let path = Path::new(path);
+    let is_compose = path.file_name().is_some_and(|name| starts_with(name, &COMPOSE_FILES));
+    is_compose || path.iter().any(|part| starts_with(part, &CI_FILES))
 }
 
 impl<'a> View<'a> {
