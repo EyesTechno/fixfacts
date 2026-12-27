@@ -162,6 +162,27 @@ fn a_name_that_the_project_sets_is_reported() {
 }
 
 #[test]
+fn a_key_that_is_only_data_does_not_set_the_name() {
+    assert_becomes(
+        "data",
+        PLAYBOOK,
+        "- debug:\n    msg:\n      ansible_domain: \"{{ ansible_domain }}\"\n",
+        "- debug:\n    msg:\n      ansible_domain: \"{{ ansible_facts['domain'] }}\"\n",
+    );
+}
+
+#[test]
+fn a_file_of_variables_sets_the_name() {
+    let project = Project::new("defaults");
+    let task = "- debug:\n    msg: \"{{ ansible_domain }}\"\n";
+    project.write("defaults/main.yml", "ansible_domain: example.com\n");
+    project.write("tasks/main.yml", task);
+    let said = error_of(&project.run(&["--write"]));
+    assert_eq!(project.read("tasks/main.yml"), task);
+    assert!(said.contains("main.yml:1 gives it a value"), "{said}");
+}
+
+#[test]
 fn an_owner_that_is_not_known_is_reported() {
     let said = assert_stays("owner", TEMPLATE, "{% for host in hosts %}{{ host.ansible_fqdn }}{% endfor %}\n");
     assert!(said.contains("hosts.j2:1: look at ansible_fqdn"), "{said}");

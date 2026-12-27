@@ -64,10 +64,16 @@ pub fn set_names(text: &str, language: Language) -> Vec<(String, usize)> {
 
 fn names_set_by(scalar: &Scalar, value: &str) -> Vec<String> {
     let key = scalar.key.as_str();
-    if scalar.is_key || NAMING_KEYS.contains(&key) {
+    let is_set_fact = SET_FACT_MODULES.contains(&key);
+    if scalar.is_key {
+        // The keys that are under no other key are the variables of a file such as `defaults/main.yml`.
+        let is_variable = is_set_fact || key == "vars" || key.is_empty();
+        return if is_variable { vec![value.to_string()] } else { Vec::new() };
+    }
+    if NAMING_KEYS.contains(&key) {
         return vec![value.to_string()];
     }
-    if SET_FACT_MODULES.contains(&key) {
+    if is_set_fact {
         let arguments = value.split_whitespace().filter_map(|argument| argument.split_once('='));
         return arguments.map(|(name, _)| name.to_string()).collect();
     }

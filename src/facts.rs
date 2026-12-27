@@ -4,7 +4,8 @@
 
 pub const PREFIX: &str = "ansible_";
 
-/// What the `setup` module gathers, in Unix and in Windows, without the prefix.
+/// What the `setup` module gathers, in Unix and in Windows, without the prefix. Two are of other modules:
+/// `network_resources` and `chocolatey`.
 const FACTS: &[&str] = &[
     "all_ipv4_addresses",
     "all_ipv6_addresses",
@@ -23,6 +24,7 @@ const FACTS: &[&str] = &[
     "chassis_serial",
     "chassis_vendor",
     "chassis_version",
+    "chocolatey",
     "cmdline",
     "container",
     "date_time",
@@ -146,14 +148,44 @@ const FACTS: &[&str] = &[
     "windows_domain_role",
 ];
 
-/// Facts of other modules: `ansible_net_version` of the network ones, `ansible_ec2_ami_id` of `ec2_metadata_facts`
-/// and `ansible_zfs_pools` of `zpool_facts`.
-const FAMILIES: [&str; 3] = ["net_", "ec2_", "zfs_"];
+/// Facts of other modules: `ansible_net_version` of the network ones, `ansible_ec2_ami_id` of `ec2_metadata_facts`,
+/// `ansible_zfs_pools` of `zpool_facts` and `ansible_libvirt_pools` of `virt_pool`.
+const FAMILIES: [&str; 4] = ["net_", "ec2_", "zfs_", "libvirt_"];
 
 /// The letters before the number of a network interface, as in `eth0`, `enp0s3` or `docker0`.
 const INTERFACE_KINDS: &[&str] = &[
-    "bond", "br", "bridge", "docker", "em", "en", "eno", "enp", "ens", "enx", "eth", "ib", "igb", "ix", "tap", "team",
-    "tun", "utun", "venet", "veth", "virbr", "vlan", "vmbr", "vmnet", "vtnet", "wg", "wlan", "wlp", "wwan",
+    "bond",
+    "br",
+    "bridge",
+    "docker",
+    "em",
+    "en",
+    "eno",
+    "enp",
+    "ens",
+    "enx",
+    "eth",
+    "ib",
+    "igb",
+    "ix",
+    "lxcbr",
+    "lxdbr",
+    "tailscale",
+    "tap",
+    "team",
+    "tun",
+    "utun",
+    "venet",
+    "veth",
+    "virbr",
+    "vlan",
+    "vmbr",
+    "vmnet",
+    "vtnet",
+    "wg",
+    "wlan",
+    "wlp",
+    "wwan",
 ];
 
 /// The name in `ansible_facts` of a variable: `os_family` for `ansible_os_family`.

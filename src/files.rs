@@ -12,7 +12,8 @@ pub struct File {
 }
 
 const TEMPLATE_FOLDER: &str = "templates";
-const OTHER_PEOPLES_FOLDERS: [&str; 2] = ["node_modules", "venv"];
+/// Folders of git and of installed packages.
+const SKIPPED_FOLDERS: [&str; 7] = [".git", ".ansible", ".cache", ".tox", ".venv", "venv", "node_modules"];
 
 /// The files that Ansible reads as Jinja. A path that is a file is always one of them.
 pub fn find(paths: &[PathBuf]) -> Result<Vec<File>, String> {
@@ -46,8 +47,7 @@ fn add_folder(folder: &Path, files: &mut Vec<File>) -> Result<(), String> {
 }
 
 fn is_skipped(folder: &OsStr) -> bool {
-    let name = folder.to_string_lossy();
-    name.starts_with('.') || OTHER_PEOPLES_FOLDERS.contains(&name.as_ref())
+    SKIPPED_FOLDERS.iter().any(|skipped| folder == *skipped)
 }
 
 /// All that is in `templates` is a template, also a `.yml`.
