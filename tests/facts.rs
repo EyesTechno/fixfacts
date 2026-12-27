@@ -176,7 +176,7 @@ fn variables_that_are_not_facts_stay() {
 fn the_result_of_a_module_keeps_the_prefix() {
     let text = "a: \"{{ result.ansible_facts.ansible_fqdn }} {{ result['ansible_facts']['ansible_fqdn'] }}\"\n";
     let said = assert_stays("result", PLAYBOOK, text);
-    assert!(said.contains("0 to look at"), "{said}");
+    assert!(!said.contains("look at"), "{said}");
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn a_name_without_prefix_with_another_value_stays() {
     assert!(said.contains("look at packages, because "), "{said}");
     assert!(said.contains("site.yml:6 gives it a value"), "{said}");
     let said = assert_stays("only_assigned", PLAYBOOK, &assigned);
-    assert!(said.contains(" 0 to look at"), "{said}");
+    assert!(!said.contains("look at"), "{said}");
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn other_things_called_packages_or_services_stay() {
     project.write(TEMPLATE, text);
     let said = error_of(&project.run(&["--write"]));
     assert_eq!(project.read(TEMPLATE), text);
-    assert!(said.contains(" 0 to look at"), "{said}");
+    assert!(!said.contains("look at"), "{said}");
 }
 
 #[test]

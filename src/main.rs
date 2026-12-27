@@ -15,11 +15,13 @@ mod rewrite;
 mod scopes;
 mod settings;
 mod source;
+mod totals;
 mod yaml;
 
 use convert::{line_of, Language};
 use options::{Action, Mode, HELP};
 use project::Project;
+use totals::Totals;
 
 const VERSION: &str = concat!("fixfacts ", env!("CARGO_PKG_VERSION"), "\n");
 const NEEDS_CHANGES: u8 = 1;
@@ -29,14 +31,6 @@ struct Text {
     path: String,
     language: Language,
     content: String,
-}
-
-#[derive(Default)]
-struct Totals {
-    changes: usize,
-    files: usize,
-    doubts: usize,
-    failures: usize,
 }
 
 fn main() -> ExitCode {
@@ -72,7 +66,7 @@ fn run() -> Result<u8, String> {
     for text in &texts {
         fix(text, &project, mode, &mut totals)?;
     }
-    report(&totals, mode);
+    eprintln!("{}", totals.summary(mode));
     Ok(match (totals.failures, mode) {
         (1.., _) => FAILURE,
         (0, Mode::Check) if totals.changes > 0 => NEEDS_CHANGES,
@@ -100,8 +94,8 @@ fn fix(text: &Text, project: &Project, mode: Mode, totals: &mut Totals) -> Resul
     };
     for doubt in &changes.doubts {
         eprintln!("{path}:{}: look at {}, because {}", line_of(content, doubt.position), doubt.name, doubt.reason);
+        totals.add_doubt(doubt);
     }
-    totals.doubts += changes.doubts.len();
     if changes.edits.is_empty() {
         return Ok(());
     }
@@ -122,15 +116,6 @@ fn changed_lines(path: &str, old: &str, new: &str, mode: Mode) -> String {
         Mode::Show | Mode::Write => format!("{path}:{}\n- {}\n+ {}\n", index + 1, old.trim(), new.trim()),
     };
     pairs.map(describe).collect()
-}
-
-fn report(totals: &Totals, mode: Mode) {
-    let action = if mode == Mode::Write { "changed" } else { "to change" };
-    let Totals { changes, files, doubts, failures } = totals;
-    eprintln!("{changes} facts {action} in {files} files, {doubts} to look at, {failures} files not understood");
-    if mode == Mode::Show && *changes > 0 {
-        eprintln!("Nothing is written yet: use --write for that");
-    }
 }
 
 /// `fixfacts | head -1` closes the pipe early, and that is not a failure.

@@ -20,7 +20,7 @@ $ fixfacts
 ./roles/web/templates/hosts.j2:2
 - {{ hostvars[host]['ansible_' + iface].ipv4.address }} {{ host }}
 + {{ hostvars[host]['ansible_facts'][iface].ipv4.address }} {{ host }}
-3 facts to change in 2 files, 0 to look at, 0 files not understood
+3 facts to change in 2 files
 Nothing is written yet: use --write for that
 ```
 
@@ -43,6 +43,8 @@ fixfacts --check roles/     # for CI: show the lines and fail if there are any
 ```
 
 It looks at `.yml`, `.yaml` and `.j2` files, at everything inside a `templates` folder and at inventories in INI format. Commit your work before `--write`, so that `git diff` shows what changed and `git restore .` undoes it.
+
+With `--check` it ends with 1 if there is something to change. It ends with 2 if it could not read, write or understand a file, and changes the others. The places that it only tells you to look at do not make it fail. A project of 6,448 files takes about one second.
 
 Then try your playbooks as Ansible 2.24 will run them:
 
@@ -71,6 +73,8 @@ When it cannot know, it changes nothing and tells you where to look:
 
 ```
 ./site.yml:8: look at ansible_domain, because ./site.yml:4 gives it a value
+Nothing to change
+1 place to look at, left as before: ansible_domain (1)
 ```
 
 There the project has its own `ansible_domain`, for example with `set_fact`, and `ansible_facts['domain']` would be another value. It looks for that in the files that you give it, so give it the whole project, with its `group_vars` and inventories, and not only a role.

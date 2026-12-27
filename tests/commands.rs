@@ -98,6 +98,16 @@ fn it_explains_the_option_of_ansible_and_leaves_it() {
 }
 
 #[test]
+fn a_place_to_look_at_is_in_the_summary_and_does_not_fail() {
+    let project = Project::new("doubt");
+    project.write("site.yml", "- set_fact:\n    ansible_domain: a\n- debug:\n    msg: \"{{ ansible_domain }}\"\n");
+    let output = project.run(&["--check"]);
+    let summary = "Nothing to change\n1 place to look at, left as before: ansible_domain (1)\n";
+    assert!(error_of(&output).ends_with(summary), "{}", error_of(&output));
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
 fn a_path_that_does_not_exist_is_an_error() {
     let output = Project::new("missing").run(&["nothing.yml"]);
     assert_eq!(output.status.code(), Some(2));
