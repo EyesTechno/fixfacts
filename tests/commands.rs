@@ -84,6 +84,20 @@ fn a_file_that_is_not_yaml_does_not_stop_the_others() {
 }
 
 #[test]
+fn it_explains_the_option_of_ansible_and_leaves_it() {
+    for (value, meaning) in [("True", "keeps the old names"), ("False", "already turns the old names off")] {
+        let project = Project::new(&format!("option_{value}"));
+        let settings = format!("[defaults]\ninject_facts_as_vars = {value}\n");
+        project.write("ansible.cfg", &settings);
+        let output = project.run(&["--write"]);
+        let expected = format!("ansible.cfg:2: inject_facts_as_vars = {value} {meaning}");
+        assert!(error_of(&output).contains(&expected), "{}", error_of(&output));
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(project.read("ansible.cfg"), settings);
+    }
+}
+
+#[test]
 fn a_path_that_does_not_exist_is_an_error() {
     let output = Project::new("missing").run(&["nothing.yml"]);
     assert_eq!(output.status.code(), Some(2));

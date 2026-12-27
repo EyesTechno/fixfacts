@@ -15,6 +15,8 @@ pub enum Language {
     Template,
     /// An inventory in INI format.
     Inventory,
+    /// `ansible.cfg`, which has no Jinja.
+    Settings,
 }
 
 /// A template, one text of a YAML file or one line of an inventory.
@@ -53,6 +55,7 @@ pub fn parts(text: &str, language: Language) -> Result<Vec<Part<'_>>, String> {
     match language {
         Language::Template => template_part(text).map(|part| vec![part]),
         Language::Inventory => Ok(inventory::lines(text).map(|line| inventory_part(text, line)).collect()),
+        Language::Settings => Ok(Vec::new()),
         Language::Yaml => {
             let scalars = yaml::scalars(text).map_err(|Broken(position)| {
                 let line = line_of(text, position);

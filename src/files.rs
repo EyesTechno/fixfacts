@@ -2,6 +2,7 @@
 
 use crate::convert::Language;
 use crate::inventory::is_inventory;
+use crate::settings;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -76,6 +77,7 @@ fn language_of(path: &Path) -> Option<Language> {
         Some("j2" | "jinja" | "jinja2") => Some(Language::Template),
         _ if is_in(&[TEMPLATE_FOLDER]) => Some(Language::Template),
         Some("yml" | "yaml") => Some(Language::Yaml),
+        _ if path.file_name().is_some_and(|name| name == settings::FILE_NAME) => Some(Language::Settings),
         Some("md" | "txt" | "py" | "sh") => None,
         _ if is_in(&VARIABLE_FOLDERS) => Some(Language::Yaml),
         _ => None,
