@@ -145,6 +145,10 @@ Search and replace here means the same list of facts, in all the lines that are 
 - Facts of your own modules, and network interfaces with an unusual name, unless `.ipv4`, `.ipv6` or `.macaddress` comes after it.
 - Python code, such as plugins. It only tells you where one reads `task_vars['ansible_fqdn']` or something like that.
 
+## Development
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests, where each thing is and what to send when a name is wrong.
+
 ## Licence
 
 [MIT](LICENSE)
