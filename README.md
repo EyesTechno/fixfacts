@@ -50,6 +50,8 @@ Then try your playbooks as Ansible 2.24 will run them:
 ANSIBLE_INJECT_FACT_VARS=False ansible-playbook site.yml
 ```
 
+If your `ansible.cfg` has `inject_facts_as_vars`, it tells you what that means. `True` keeps the old names, also in Ansible 2.24, and hides the warning. `False` turns them off now.
+
 `ansible_facts` works since Ansible 2.5, so the new code also runs in old versions.
 
 ## Why not search and replace?

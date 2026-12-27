@@ -12,6 +12,7 @@ mod options;
 mod project;
 mod rewrite;
 mod scopes;
+mod settings;
 mod source;
 mod yaml;
 
@@ -65,6 +66,7 @@ fn run() -> Result<u8, String> {
     for Text { path, language, content } in &texts {
         project.add_file(path, content, *language);
     }
+    texts.iter().filter(|text| text.language == Language::Settings).for_each(explain_option);
     let mut totals = Totals::default();
     for text in &texts {
         fix(text, &project, mode, &mut totals)?;
@@ -75,6 +77,12 @@ fn run() -> Result<u8, String> {
         (0, Mode::Check) if totals.changes > 0 => NEEDS_CHANGES,
         _ => 0,
     })
+}
+
+fn explain_option(settings: &Text) {
+    if let Some((position, meaning)) = settings::meaning_of_option(&settings.content) {
+        eprintln!("{}:{}: {meaning}", settings.path, line_of(&settings.content, position));
+    }
 }
 
 /// A file that cannot be understood stays as it is and does not stop the others.
