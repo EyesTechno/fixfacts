@@ -343,6 +343,29 @@ fn a_test_that_the_project_runs_is_as_any_other_playbook() {
 }
 
 #[test]
+fn the_folder_of_the_project_can_have_any_name() {
+    let play = "- hosts: all\n  vars:\n    ansible_domain: example.com\n";
+    for (number, folder) in ["tests/acme", ".work/acme", "molecule/acme"].iter().enumerate() {
+        let project = Project::new(&format!("folder_{number}"));
+        project.write(&format!("{folder}/site.yml"), play);
+        project.write(&format!("{folder}/tests/web.yml"), &format!("{play}  roles: [web]\n"));
+        for role in ["web", "db"] {
+            project.write(&format!("{folder}/roles/{role}/tasks/main.yml"), USE_OF_DOMAIN);
+        }
+        let said = error_of(&project.run(&["--write", folder]));
+        for role in ["web", "db"] {
+            assert_eq!(project.read(&format!("{folder}/roles/{role}/tasks/main.yml")), USE_OF_DOMAIN, "{said}");
+        }
+        assert!(said.contains("site.yml:3 gives it a value\n"), "{said}");
+
+        project.write(&format!("{folder}/site.yml"), "- hosts: all\n  roles: [web, db]\n");
+        project.run(&["--write", folder]);
+        assert_eq!(project.read(&format!("{folder}/roles/web/tasks/main.yml")), USE_OF_DOMAIN, "{folder}");
+        assert_eq!(project.read(&format!("{folder}/roles/db/tasks/main.yml")), CHANGED_USE_OF_DOMAIN, "{folder}");
+    }
+}
+
+#[test]
 fn a_test_runs_the_role_of_the_repository_with_any_name() {
     let project = Project::new("role_of_repository");
     project.write("tasks/main.yml", USE_OF_DOMAIN);

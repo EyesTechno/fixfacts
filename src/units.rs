@@ -55,6 +55,27 @@ pub fn portable(path: &str) -> String {
     parts.map(|part| part.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
 
+/// The folder that has all the files. What is above it, as in `/home/me/test/project`, says nothing about them.
+pub fn project_folder<'a>(files: impl Iterator<Item = &'a str>) -> String {
+    let folder = files.map(parent).reduce(common_start).unwrap_or_default();
+    let is_only_roles = folder.rsplit('/').next() == Some(ROLES);
+    if is_only_roles { parent(folder) } else { folder }.to_string()
+}
+
+fn parent(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+fn common_start<'a>(one: &'a str, other: &str) -> &'a str {
+    let is_start =
+        |folder: &str| other.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    let mut folder = one;
+    while !folder.is_empty() && !is_start(folder) {
+        folder = parent(folder);
+    }
+    folder
+}
+
 /// The part of the project that has this file. The path is a portable one.
 pub fn unit_of(path: &str) -> Unit {
     let mut folders: Vec<_> = path.split('/').collect();
@@ -127,6 +148,20 @@ mod tests {
             ("tests/roles/web/tasks/main.yml", "tests/roles/web", Kind::TestRole),
         ] {
             assert_eq!(unit_of(path), Unit { folder: folder.to_string(), kind }, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_folder_of_the_project_has_all_the_files() {
+        for (files, folder) in [
+            (&["/home/test/a/site.yml", "/home/test/a/roles/web/tasks/main.yml"][..], "/home/test/a"),
+            (&["roles/web/a.yml", "roles/webserver/a.yml"], ""),
+            (&["group/web/a.yml", "group/webserver/a.yml"], "group"),
+            (&["roles/web/a.yml", "site.yml"], ""),
+            (&["roles/web/a.yml"], "roles/web"),
+            (&[], ""),
+        ] {
+            assert_eq!(project_folder(files.iter().copied()), folder, "{files:?}");
         }
     }
 
