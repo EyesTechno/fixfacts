@@ -72,6 +72,8 @@ When it cannot know, it changes nothing and tells you where to look:
 
 There the project has its own `ansible_domain`, for example with `set_fact`, and `ansible_facts['domain']` would be another value.
 
+A name that is put together, as in `vars['ansible_' + x]`, changes only if it is surely a fact: when `.ipv4`, `.ipv6` or `.macaddress` comes after it, or when `x` goes through `ansible_interfaces` or a list of facts in the same template. If not, `x` could be `user` or `host`, which are not in `ansible_facts`.
+
 ## How well it works
 
 Measured with merged pull requests in which people made this same change by hand, comparing their result with that of `fixfacts` on the files from before.

@@ -201,6 +201,14 @@ pub fn is_interface(name: &str) -> bool {
     name == "lo" || (INTERFACE_KINDS.contains(&kind) && rest.starts_with(|first: char| first.is_ascii_digit()))
 }
 
+/// Whether a fact can have a name that starts with this, as `eth` or `ssh_host_key_`.
+pub fn can_start_fact(start: &str) -> bool {
+    let has_start = |name: &&str| name.starts_with(start) || (!start.is_empty() && start.starts_with(name));
+    FACTS.iter().any(|name| name.starts_with(start))
+        || FAMILIES.iter().any(has_start)
+        || is_interface(&format!("{start}0"))
+}
+
 /// Whether a text has the name of a fact in it, as `[*].ansible_fqdn` has.
 pub fn mentions_fact(text: &str) -> bool {
     text.split(|letter: char| !is_name_letter(letter)).any(|word| fact_of(word).is_some())

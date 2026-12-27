@@ -96,8 +96,33 @@ fn an_interface_whose_name_is_in_a_variable() {
     assert_becomes(
         "interface",
         TEMPLATE,
-        "{{ hostvars[host]['ansible_' + iface]['ipv4'] }} {{ vars['ansible_' ~ iface] }} {{ vars['ansible_eth' ~ n] }}\n",
-        "{{ hostvars[host]['ansible_facts'][iface]['ipv4'] }} {{ ansible_facts[iface] }} {{ ansible_facts['eth' ~ n] }}\n",
+        "{{ hostvars[host]['ansible_' + iface]['ipv4'] }} {{ vars['ansible_' ~ iface].ipv4 }} {{ vars['ansible_eth' ~ n] }}\n",
+        "{{ hostvars[host]['ansible_facts'][iface]['ipv4'] }} {{ ansible_facts[iface].ipv4 }} {{ ansible_facts['eth' ~ n] }}\n",
+    );
+}
+
+#[test]
+fn a_name_in_a_variable_that_may_not_be_a_fact_is_reported() {
+    let text = "{{ vars['ansible_' + x] }}\n\
+                {{ hostvars[host]['ansible_' ~ x] }}\n\
+                {{ vars['ansible_' + x + '_id'] }}\n\
+                {{ vars['ansible_%s' | format(x)] }}\n\
+                {{ vars['ansible_user_' ~ x] }}\n\
+                {{ vars['ansible_' + x if x else y].ipv4 }}\n";
+    let said = assert_stays("unknown_name", TEMPLATE, text);
+    assert_eq!(said.matches("it may not be a fact").count(), 6, "{said}");
+    assert!(said.contains("hosts.j2:1: look at ansible_, because"), "{said}");
+}
+
+#[test]
+fn a_variable_that_only_has_names_of_facts_in_the_file() {
+    assert_becomes(
+        "known_name",
+        TEMPLATE,
+        "{% for x in ansible_interfaces | sort %}{{ vars['ansible_' + x | replace('-', '_')].mtu }}{% endfor %}\n\
+         {% for x in ['fqdn', 'domain'] %}{{ hostvars[host]['ansible_%s' | format(x)] }}{% endfor %}\n",
+        "{% for x in ansible_facts['interfaces'] | sort %}{{ ansible_facts[x | replace('-', '_')].mtu }}{% endfor %}\n\
+         {% for x in ['fqdn', 'domain'] %}{{ hostvars[host]['ansible_facts']['%s' | format(x)] }}{% endfor %}\n",
     );
 }
 

@@ -2,7 +2,8 @@
 
 use crate::facts::fact_of;
 use crate::jinja::{self, Expression};
-use crate::rewrite::{rewrite, Changes, Notation, SetNames};
+use crate::rewrite::{rewrite, Changes, Notation, SetNames, Variables};
+use crate::scopes::Scopes;
 use crate::source::Source;
 use crate::yaml::{self, Broken, Scalar, Style};
 
@@ -35,8 +36,11 @@ const DELIMITER_OPTION: &str = "_string";
 pub fn convert(text: &str, language: Language, set_names: &SetNames) -> Result<Changes, String> {
     let mut all = Changes::default();
     for part in parts(text, language)? {
+        let mut scopes = Scopes::default();
         for expression in &part.expressions {
-            let changes = rewrite(&part.source, expression, set_names, part.notation);
+            scopes.enter(expression);
+            let variables = Variables { set_names, scopes: &scopes };
+            let changes = rewrite(&part.source, expression, variables, part.notation);
             all.edits.extend(changes.edits);
             all.doubts.extend(changes.doubts);
         }

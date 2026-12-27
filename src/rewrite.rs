@@ -3,8 +3,9 @@
 //! The same name can be a variable, a key of `hostvars`, a key of the result of a module (which keeps the
 //! prefix) or just a text. What is not surely a fact stays as it is, and is reported as a doubt.
 
-use crate::facts::{fact_of, is_interface, is_name_letter, mentions_fact, PREFIX};
+use crate::facts::{can_start_fact, fact_of, is_interface, is_name_letter, mentions_fact, PREFIX};
 use crate::jinja::{Kind, Token};
+use crate::scopes::{dash_replacement, Scopes};
 use crate::source::{Edit, Source};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -37,18 +38,28 @@ pub struct Changes {
 
 const NOT_SURELY_A_HOST: &str = "it is not clear if this is the facts of a host or the result of a module";
 const NAME_IN_A_TEXT: &str = "the name is in a text";
+const NAME_NOT_KNOWN: &str = "the rest of the name is put together, and it may not be a fact, as ansible_user";
 
 const HOSTVARS: &str = "hostvars";
 const VARS: &str = "vars";
 const RESULT_KEY: &str = "ansible_facts";
+/// Where the filter `format` puts a value.
+const PLACEHOLDER: &str = "%s";
 
 /// Filters whose first argument is the name of an attribute.
 const FILTERS_BY_ATTRIBUTE: [&str; 3] = ["selectattr", "rejectattr", "groupby"];
 /// Only the facts of a network interface have these, so they tell that a name such as `ansible_br_lan` is one.
 const INTERFACE_KEYS: [&str; 3] = ["ipv4", "ipv6", "macaddress"];
 
-pub fn rewrite(source: &Source, tokens: &[Token], set_names: &SetNames, notation: Notation) -> Changes {
-    let mut rewriter = Rewriter { source, tokens, set_names, notation, changes: Changes::default() };
+/// What is known of the variables in the place of an expression.
+#[derive(Clone, Copy)]
+pub struct Variables<'a> {
+    pub set_names: &'a SetNames,
+    pub scopes: &'a Scopes,
+}
+
+pub fn rewrite(source: &Source, tokens: &[Token], variables: Variables, notation: Notation) -> Changes {
+    let mut rewriter = Rewriter { source, tokens, variables, notation, changes: Changes::default() };
     for (index, token) in tokens.iter().enumerate() {
         match token.kind {
             Kind::Name => rewriter.rewrite_name(index),
@@ -73,7 +84,7 @@ enum Owner {
 struct Rewriter<'a> {
     source: &'a Source<'a>,
     tokens: &'a [Token],
-    set_names: &'a SetNames,
+    variables: Variables<'a>,
     notation: Notation,
     changes: Changes,
 }
@@ -110,7 +121,7 @@ impl<'a> Rewriter<'a> {
 
     /// Reports the name if the project gives it a value, which `ansible_facts` would not have.
     fn is_set_in_project(&mut self, index: usize) -> bool {
-        let place = self.set_names.get(&self.tokens[index].value);
+        let place = self.variables.set_names.get(&self.tokens[index].value);
         if let Some(place) = place {
             self.doubt(index, &format!("{place} gives it a value"));
         }
@@ -123,10 +134,14 @@ impl<'a> Rewriter<'a> {
         if let Some(fact) = fact_of(value) {
             return Some(fact.to_string());
         }
+        value.strip_prefix(PREFIX).filter(|_| self.has_address_after(index)).map(str::to_string)
+    }
+
+    /// Whether a key of a network interface comes after this word, as in `.ipv4` or `['ipv4']`.
+    fn has_address_after(&self, index: usize) -> bool {
         let is_key = self.is_symbol_after(index, ".") || self.is_symbol_after(index, "[");
-        let key = self.tokens.get(index + 2)?;
-        let has_address = is_key && INTERFACE_KEYS.contains(&key.value.as_str());
-        value.strip_prefix(PREFIX).filter(|_| has_address).map(str::to_string)
+        let key = self.tokens.get(index + 2);
+        is_key && key.is_some_and(|key| INTERFACE_KEYS.contains(&key.value.as_str()))
     }
 
     fn reference(&self, fact: &str) -> String {
@@ -163,18 +178,24 @@ impl<'a> Rewriter<'a> {
     }
 
     fn opening_bracket(&self, closing: usize) -> Option<usize> {
+        self.pair_of_bracket((0..=closing).rev())
+    }
+
+    fn closing_bracket(&self, opening: usize) -> Option<usize> {
+        self.pair_of_bracket(opening..self.tokens.len())
+    }
+
+    /// The bracket that goes with the first of these words, which is one too.
+    fn pair_of_bracket(&self, mut words: impl Iterator<Item = usize>) -> Option<usize> {
         let mut depth = 0;
-        for index in (0..=closing).rev() {
-            match self.tokens[index].value.as_str() {
-                "]" if self.tokens[index].kind == Kind::Symbol => depth += 1,
-                "[" if self.tokens[index].kind == Kind::Symbol => depth -= 1,
-                _ => {}
+        words.find(|&index| {
+            if self.tokens[index].is_symbol("[") {
+                depth += 1;
+            } else if self.tokens[index].is_symbol("]") {
+                depth -= 1;
             }
-            if depth == 0 {
-                return Some(index);
-            }
-        }
-        None
+            depth == 0
+        })
     }
 
     fn rewrite_text(&mut self, index: usize) {
@@ -191,7 +212,7 @@ impl<'a> Rewriter<'a> {
         if self.is_attribute_of_hosts(index) {
             return self.rewrite_attribute(index);
         }
-        if mentions_fact(value) || value.ends_with(PREFIX) {
+        if mentions_fact(value) || value.ends_with(PREFIX) || self.start_of_fact(index).is_some() {
             self.doubt(index, NAME_IN_A_TEXT);
         }
     }
@@ -205,9 +226,13 @@ impl<'a> Rewriter<'a> {
         }
         let value = &self.tokens[index].value;
         let is_whole_key = self.is_symbol_after(index, "]");
-        let start = if is_whole_key { fact_of(value) } else { self.start_of_interface(index) };
+        let start = if is_whole_key { fact_of(value) } else { self.start_of_fact(index) };
         let Some(start) = start else { return false };
         if self.is_set_in_project(index) {
+            return true;
+        }
+        if !is_whole_key && !self.is_surely_fact(index, start) {
+            self.doubt(index, NAME_NOT_KNOWN);
             return true;
         }
         let (old_key, key) = self.key_without_prefix(index, start);
@@ -232,13 +257,41 @@ impl<'a> Rewriter<'a> {
     }
 
     /// What is after the prefix in `'ansible_' + name`, `'ansible_eth' ~ number` or `'ansible_%s' | format(name)`,
-    /// if that can only be the name of an interface.
-    fn start_of_interface(&self, index: usize) -> Option<&'a str> {
+    /// if a fact can start with that.
+    fn start_of_fact(&self, index: usize) -> Option<&'a str> {
         let start = self.tokens[index].value.strip_prefix(PREFIX)?;
         let is_joined = self.is_symbol_after(index, "+") || self.is_symbol_after(index, "~");
-        let is_filled = start.starts_with("%s") && self.is_symbol_after(index, "|");
-        let can_be_interface = start.is_empty() || is_interface(&format!("{start}0"));
-        ((is_joined && can_be_interface) || is_filled).then_some(start)
+        let is_filled = start.contains(PLACEHOLDER) && self.is_symbol_after(index, "|");
+        let known_start = start.split(PLACEHOLDER).next().unwrap_or(start);
+        ((is_joined || is_filled) && can_start_fact(known_start)).then_some(start)
+    }
+
+    /// Whether a name that is put together can only be a fact, because of its start, of what comes after it or of
+    /// the values that its variable has in the file.
+    fn is_surely_fact(&self, index: usize, start: &str) -> bool {
+        let Some(closing) = self.closing_bracket(index - 1) else { return false };
+        // In `'ansible_' + a if b else c`, the prefix is not of `c`.
+        let is_choice = self.tokens[index..closing].iter().any(|token| token.is_name("if") || token.is_name("or"));
+        if is_choice {
+            return false;
+        }
+        let is_start_of_interface = is_interface(&format!("{}0", start.replace(PLACEHOLDER, "")));
+        let names_facts = || self.joined_variable(index).is_some_and(|name| self.variables.scopes.names_facts(name));
+        is_start_of_interface || self.has_address_after(closing) || names_facts()
+    }
+
+    /// The `name` in `['ansible_' + name]` or `['ansible_%s' | format(name)]`, if there is nothing else in the key.
+    fn joined_variable(&self, index: usize) -> Option<&'a str> {
+        let after = &self.tokens[index + 1..];
+        let (variable, rest) = match self.tokens[index].value.strip_prefix(PREFIX)? {
+            "" => (after.get(1)?, after.get(2..)?),
+            PLACEHOLDER if after.get(1)?.is_name("format") && after.get(4)?.is_symbol(")") => {
+                (after.get(3)?, after.get(5..)?)
+            }
+            _ => return None,
+        };
+        let is_alone = rest.get(dash_replacement(rest)).is_some_and(|token| token.is_symbol("]"));
+        (variable.kind == Kind::Name && is_alone).then_some(variable.value.as_str())
     }
 
     /// `map('extract', hostvars, 'ansible_fqdn')` or `map('extract', hostvars, ['ansible_eth0', 'mtu'])`.
