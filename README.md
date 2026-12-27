@@ -70,7 +70,7 @@ When it cannot know, it changes nothing and tells you where to look:
 ./site.yml:8: look at ansible_domain, because ./site.yml:4 gives it a value
 ```
 
-There the project has its own `ansible_domain`, for example with `set_fact`, and `ansible_facts['domain']` would be another value.
+There the project has its own `ansible_domain`, for example with `set_fact`, and `ansible_facts['domain']` would be another value. It looks for that in the files that you give it, so give it the whole project, with its `group_vars` and inventories, and not only a role.
 
 A name that is put together, as in `vars['ansible_' + x]`, changes only if it is surely a fact: when `.ipv4`, `.ipv6` or `.macaddress` comes after it, or when `x` goes through `ansible_interfaces` or a list of facts in the same template. If not, `x` could be `user` or `host`, which are not in `ansible_facts`.
 

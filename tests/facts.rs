@@ -196,15 +196,46 @@ fn a_key_that_is_only_data_does_not_set_the_name() {
     );
 }
 
+/// Another file of the project gives a value to `ansible_domain`, and a task that uses it has to stay.
 #[test]
-fn a_file_of_variables_sets_the_name() {
-    let project = Project::new("defaults");
-    let task = "- debug:\n    msg: \"{{ ansible_domain }}\"\n";
-    project.write("defaults/main.yml", "ansible_domain: example.com\n");
-    project.write("tasks/main.yml", task);
-    let said = error_of(&project.run(&["--write"]));
-    assert_eq!(project.read("tasks/main.yml"), task);
-    assert!(said.contains("main.yml:1 gives it a value"), "{said}");
+fn any_file_of_the_project_can_set_the_name() {
+    for (number, (path, text)) in [
+        ("defaults/main.yml", "ansible_domain: example.com\n"),
+        ("group_vars/all", "ansible_domain: example.com\n"),
+        ("host_vars/web.example.com", "ansible_domain: example.com\n"),
+        ("hosts.yml", "all:\n  hosts:\n    web:\n      ansible_domain: example.com\n"),
+        ("play.yml", "- hosts: all\n  roles:\n    - role: web\n      ansible_domain: example.com\n"),
+        ("play.yml", "- hosts: all\n  roles:\n    - { role: web, ansible_domain: example.com }\n"),
+        ("play.yml", "- hosts: all\n  vars_prompt:\n    - name: ansible_domain\n"),
+        ("tasks/a.yml", "- ansible.builtin.include_vars:\n    file: a.yml\n    name: ansible_domain\n"),
+        ("tasks/a.yml", "- add_host: name=web ansible_domain=example.com\n"),
+        ("tasks/a.yml", "- ansible.legacy.set_fact:\n    ansible_domain: example.com\n"),
+        ("tasks/a.yml", "- command: ls\n  loop: [1]\n  loop_control:\n    index_var: ansible_domain\n"),
+        ("templates/a.j2", "{% with ansible_domain = 'example.com' %}{% endwith %}\n"),
+        ("not_understood.yml", "ansible_domain: 'example.com\n"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let project = Project::new(&format!("set_by_{number}"));
+        let task = "- debug:\n    msg: \"{{ ansible_domain }}\"\n";
+        project.write(path, text);
+        project.write("tasks/main.yml", task);
+        let said = error_of(&project.run(&["--write"]));
+        assert_eq!(project.read("tasks/main.yml"), task, "{text}");
+        assert!(said.contains("main.yml:2: look at ansible_domain, because "), "{text}{said}");
+    }
+}
+
+#[test]
+fn a_name_that_the_project_sets_stays_in_every_way_of_using_it() {
+    let text = "{% set ansible_eth0 = {} %}{% set ansible_br_lan = {} %}\n\
+                {{ all | map('extract', hostvars, 'ansible_eth0') }}\n\
+                {{ all | map('extract', hostvars) | map(attribute='ansible_eth0.mtu') }}\n\
+                {{ ansible_br_lan.ipv4.address }}\n\
+                {{ vars['ansible_' + iface].ipv4.address }}\n";
+    let said = assert_stays("set_every_way", TEMPLATE, text);
+    assert_eq!(said.matches("hosts.j2:1 gives").count(), 4, "{said}");
 }
 
 #[test]

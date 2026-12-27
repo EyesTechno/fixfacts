@@ -132,17 +132,31 @@ fn read_text(source: &Source, start: usize, quote: char) -> Token {
     Token { kind: Kind::Symbol, value: quote.to_string(), range: start..start + 1 }
 }
 
-/// The names that a `set`, `for` or `macro` block gives a value to.
-pub fn assigned_names(expression: &[Token]) -> impl Iterator<Item = &Token> {
-    let block = expression.iter().find(|token| token.kind == Kind::Name);
-    let end = match block.map(|token| token.value.as_str()) {
-        Some("set") => "=",
-        Some("for") => "in",
-        Some("macro") => ")",
-        _ => "",
-    };
-    let length = if end.is_empty() { 0 } else { expression.len() };
-    expression[..length].iter().take_while(move |token| token.value != end).filter(|token| token.kind == Kind::Name)
+/// The names that a block such as `set`, `for` or `macro` gives a value to.
+pub fn assigned_names(expression: &[Token]) -> Vec<&Token> {
+    let Some(start) = expression.iter().position(|token| token.kind == Kind::Name) else { return Vec::new() };
+    let (block, rest) = (expression[start].value.as_str(), &expression[start + 1..]);
+    let is_call_with_names = rest.first().is_some_and(|token| token.is_symbol("("));
+    match block {
+        "set" => names_until(rest, "="),
+        "for" => names_until(rest, "in"),
+        "call" if !is_call_with_names => Vec::new(),
+        "macro" | "call" => names_until(rest, ")"),
+        "with" => rest.windows(2).filter(|pair| pair[1].is_symbol("=")).map(|pair| &pair[0]).collect(),
+        "from" | "import" => {
+            let names = rest.iter().skip_while(|token| block == "from" && !token.is_name("import"));
+            names.filter(|token| token.kind == Kind::Name).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Without the values of `macro show(name=value)`, which only use a name.
+fn names_until<'a>(tokens: &'a [Token], end: &str) -> Vec<&'a Token> {
+    let length = tokens.iter().position(|token| token.value == end).unwrap_or(tokens.len());
+    let is_name = |index: &usize| tokens[*index].kind == Kind::Name;
+    let is_value = |index: usize| index > 0 && tokens[index - 1].is_symbol("=");
+    (0..length).filter(is_name).filter(|&index| !is_value(index)).map(|index| &tokens[index]).collect()
 }
 
 #[cfg(test)]
@@ -163,6 +177,24 @@ mod tests {
     #[test]
     fn comments_and_raw_blocks_are_not_code() {
         assert_eq!(words("{# {{ a }} #}{% raw %}{{ b }}{% endraw %}{{ c }}"), [vec!["raw"], vec!["c"]]);
+    }
+
+    #[test]
+    fn blocks_give_a_value_to_names() {
+        for (block, names) in [
+            ("set a = b", vec!["a"]),
+            ("for a, b in c", vec!["a", "b"]),
+            ("macro m(a, b=c)", vec!["m", "a", "b"]),
+            ("call(a) m(b)", vec!["a"]),
+            ("call m(a)", vec![]),
+            ("with a = b, c = d", vec!["a", "c"]),
+            ("from 'm.j2' import a as b", vec!["import", "a", "as", "b"]),
+        ] {
+            let template = format!("{{% {block} %}}");
+            let expression = expressions(&Source::literal(&template, 0..template.len())).remove(0);
+            let assigned: Vec<_> = assigned_names(&expression).iter().map(|token| token.value.as_str()).collect();
+            assert_eq!(assigned, names, "{block}");
+        }
     }
 
     #[test]
