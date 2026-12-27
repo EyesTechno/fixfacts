@@ -5,7 +5,7 @@
 
 use crate::facts::{can_start_fact, fact_of, is_interface, is_name_letter, mentions_fact, PREFIX};
 use crate::jinja::{Kind, Token};
-use crate::scopes::{dash_replacement, Scopes};
+use crate::scopes::{dash_replacement, Scopes, KEEPING_FILTERS};
 use crate::source::{Edit, Source};
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -203,9 +203,10 @@ impl<'a> Rewriter<'a> {
     fn pair_of_bracket(&self, mut words: impl Iterator<Item = usize>) -> Option<usize> {
         let mut depth = 0;
         words.find(|&index| {
-            if self.tokens[index].is_symbol("[") {
+            let token = &self.tokens[index];
+            if token.is_symbol("[") || token.is_symbol("(") {
                 depth += 1;
-            } else if self.tokens[index].is_symbol("]") {
+            } else if token.is_symbol("]") || token.is_symbol(")") {
                 depth -= 1;
             }
             depth == 0
@@ -341,8 +342,39 @@ impl<'a> Rewriter<'a> {
         let is_first = self.is_symbol_before(index, 1, "(")
             && self.before(index, 2).is_some_and(|token| FILTERS_BY_ATTRIBUTE.contains(&token.value.as_str()));
         let hosts = self.tokens[..index].iter().rposition(|token| token.is_name(HOSTVARS));
-        let has_whole_hosts = hosts.is_some_and(|hosts| self.is_symbol_after(hosts, ")"));
-        (is_named || is_first) && has_whole_hosts
+        (is_named || is_first) && hosts.is_some_and(|hosts| self.gets_whole_hosts(hosts, index))
+    }
+
+    /// Whether the filter with the word at `index` gets the hosts of `map('extract', hostvars)`, and not something
+    /// that another filter took from them.
+    fn gets_whole_hosts(&self, hosts: usize, index: usize) -> bool {
+        let is_extracted = self.before(hosts, 2).is_some_and(|token| token.is(Kind::Text, "extract"));
+        if !is_extracted || !self.is_symbol_after(hosts, ")") {
+            return false;
+        }
+        let mut end = hosts + 1;
+        while self.is_symbol_after(end, "|") {
+            let filter = end + 2;
+            end = self.end_of_filter(filter);
+            if index < end {
+                return true;
+            }
+            let keeps_hosts =
+                self.tokens.get(filter).is_some_and(|name| KEEPING_FILTERS.contains(&name.value.as_str()));
+            if !keeps_hosts {
+                return false;
+            }
+        }
+        false
+    }
+
+    /// The last word of `sort` or `sort(reverse=true)`.
+    fn end_of_filter(&self, name: usize) -> usize {
+        if self.is_symbol_after(name, "(") {
+            self.closing_bracket(name + 1).unwrap_or(self.tokens.len())
+        } else {
+            name
+        }
     }
 
     fn rewrite_attribute(&mut self, index: usize) {
