@@ -108,6 +108,19 @@ fn a_place_to_look_at_is_in_the_summary_and_does_not_fail() {
 }
 
 #[test]
+fn check_writes_annotations_only_in_github() {
+    let project = Project::new("annotations");
+    project.write("site.yml", OLD);
+    project.write("motd.j2", "{% set ansible_domain = 1 %}\n{{ ansible_domain }}\n{{ vars['ansible_' + x] }}\n");
+    let said = error_of(&project.command(&["--check"]).output().unwrap());
+    let change = "::error file=site.yml,line=2::change it to: msg: \"{{ ansible_facts['fqdn'] }}\"\n";
+    for annotation in [change, "::warning file=motd.j2,line=3::look at ansible_, because "] {
+        assert!(said.contains(annotation), "{said}");
+    }
+    assert!(!error_of(&project.run(&["--check"])).contains("::"));
+}
+
+#[test]
 fn a_path_that_does_not_exist_is_an_error() {
     let output = Project::new("missing").run(&["nothing.yml"]);
     assert_eq!(output.status.code(), Some(2));

@@ -4,6 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+const GITHUB: &str = "GITHUB_ACTIONS";
+
 pub struct Project(PathBuf);
 
 impl Project {
@@ -24,8 +26,16 @@ impl Project {
         fs::read_to_string(self.0.join(path)).unwrap()
     }
 
+    /// As in the computer of a person, also when GitHub runs the tests.
     pub fn run(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_fixfacts")).args(arguments).current_dir(&self.0).output().unwrap()
+        self.command(arguments).env_remove(GITHUB).output().unwrap()
+    }
+
+    /// The command as it runs in GitHub Actions.
+    pub fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fixfacts"));
+        command.args(arguments).current_dir(&self.0).env(GITHUB, "true");
+        command
     }
 }
 

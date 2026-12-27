@@ -2,6 +2,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
+mod annotations;
 mod assignments;
 mod convert;
 mod facts;
@@ -18,6 +19,7 @@ mod source;
 mod totals;
 mod yaml;
 
+use annotations::{annotation, Level};
 use convert::{line_of, Language};
 use options::{Action, Mode, HELP};
 use project::Project;
@@ -92,8 +94,14 @@ fn fix(text: &Text, project: &Project, mode: Mode, totals: &mut Totals) -> Resul
             return Ok(());
         }
     };
+    let has_annotations = annotations::are_wanted(mode);
     for doubt in &changes.doubts {
-        eprintln!("{path}:{}: look at {}, because {}", line_of(content, doubt.position), doubt.name, doubt.reason);
+        let line = line_of(content, doubt.position);
+        let advice = format!("look at {}, because {}", doubt.name, doubt.reason);
+        eprintln!("{path}:{line}: {advice}");
+        if has_annotations {
+            eprintln!("{}", annotation(Level::Warning, path, line, &advice));
+        }
         totals.add_doubt(doubt);
     }
     if changes.edits.is_empty() {
@@ -102,20 +110,30 @@ fn fix(text: &Text, project: &Project, mode: Mode, totals: &mut Totals) -> Resul
     totals.changes += changes.edits.len();
     totals.files += 1;
     let fixed = source::apply(content, &changes.edits);
+    if has_annotations {
+        for (line, _, new) in changed_lines(content, &fixed) {
+            eprintln!("{}", annotation(Level::Error, path, line, &format!("change it to: {new}")));
+        }
+    }
     match mode {
-        Mode::Show | Mode::Check => print(&changed_lines(path, content, &fixed, mode)),
+        Mode::Show | Mode::Check => print(&described(path, changed_lines(content, &fixed), mode)),
         Mode::Write => files::write(Path::new(path), &fixed),
     }
 }
 
-/// A change never adds or removes lines, so the old ones and the new ones go in pairs.
-fn changed_lines(path: &str, old: &str, new: &str, mode: Mode) -> String {
+/// The number of each line that changes, the old line and the new one. A change never adds or removes lines, so they
+/// go in pairs.
+fn changed_lines<'a>(old: &'a str, new: &'a str) -> impl Iterator<Item = (usize, &'a str, &'a str)> {
     let pairs = old.lines().zip(new.lines()).enumerate().filter(|(_, (old, new))| old != new);
-    let describe = |(index, (old, new)): (usize, (&str, &str))| match mode {
-        Mode::Check => format!("{path}:{}: {}\n", index + 1, old.trim()),
-        Mode::Show | Mode::Write => format!("{path}:{}\n- {}\n+ {}\n", index + 1, old.trim(), new.trim()),
+    pairs.map(|(index, (old, new))| (index + 1, old.trim(), new.trim()))
+}
+
+fn described<'a>(path: &str, lines: impl Iterator<Item = (usize, &'a str, &'a str)>, mode: Mode) -> String {
+    let describe = |(line, old, new): (usize, &str, &str)| match mode {
+        Mode::Check => format!("{path}:{line}: {old}\n"),
+        Mode::Show | Mode::Write => format!("{path}:{line}\n- {old}\n+ {new}\n"),
     };
-    pairs.map(describe).collect()
+    lines.map(describe).collect()
 }
 
 /// `fixfacts | head -1` closes the pipe early, and that is not a failure.
